@@ -44,6 +44,8 @@ export class SpellController {
   lastInput: number | null = null;
   rejecting = false;
   events: ControlEvent[] = [];
+  /** Nhịp nhận diện thực tế (ms). Máy chậm: không coi khoảng nghỉ bình thường giữa hai kết quả là mất tay. */
+  interval = 0;
 
   constructor(p: Partial<ControlParams> = {}) { this.p = { ...DEFAULT_PARAMS, ...p }; }
 
@@ -51,6 +53,8 @@ export class SpellController {
     this.active = null; this.emitting = false; this.pending = null; this.lossSince = null;
     this.rejectSince = null; this.cutAt = null; this.lastInput = null; this.rejecting = false;
   }
+
+  private gap() { return Math.max(this.p.gapMs, 2.5 * this.interval); }
 
   private emit(e: ControlEvent) { this.events.push(e); }
 
@@ -65,7 +69,7 @@ export class SpellController {
 
   update(t: number, inp: ControlInput): ControlEvent[] {
     this.events = [];
-    if (this.lastInput != null && t - this.lastInput > this.p.gapMs) this.pending = null;
+    if (this.lastInput != null && t - this.lastInput > this.gap()) this.pending = null;
     this.lastInput = t;
     this.rejecting = inp.hand && !inp.multi && inp.label == null;
 
@@ -118,13 +122,13 @@ export class SpellController {
     if (this.active && this.emitting) {
       if (this.lossSince != null && t - this.lossSince >= this.p.cutMs) this.cut(t, this.lossCause);
       else if (this.rejectSince != null && t - this.rejectSince >= this.p.graceMs) this.cut(t, 'reject');
-      else if (this.lastInput != null && t - this.lastInput >= this.p.cutMs + 50) this.cut(t, 'stale');
+      else if (this.lastInput != null && t - this.lastInput >= Math.max(this.p.cutMs + 50, 2.5 * this.interval)) this.cut(t, 'stale');
     }
     if (this.active && !this.emitting && this.cutAt != null && t - this.cutAt >= this.p.fadeMs) {
       this.emit({ type: 'end', label: this.active, t });
       this.active = null; this.cutAt = null;
     }
-    if (this.pending && this.lastInput != null && t - this.lastInput > this.p.gapMs) this.pending = null;
+    if (this.pending && this.lastInput != null && t - this.lastInput > this.gap()) this.pending = null;
     return this.events;
   }
 

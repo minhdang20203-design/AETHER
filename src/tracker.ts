@@ -2,7 +2,8 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { camera } from './camera';
 import { frameQuality, NormLandmark, QualityIssue, toWidthUnits } from './ml/features';
-import { state } from './store';
+import { state, saveSettings } from './store';
+import { median } from './ml/metrics';
 
 const REMOTE_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const LOCAL_MODEL = './models/hand_landmarker.task';
@@ -10,7 +11,8 @@ const LOCAL_MODEL = './models/hand_landmarker.task';
 export type TrackerState = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface FrameResult {
-  t: number;
+  t: number; // lúc lấy khung
+  done: number; // lúc có kết quả (suy luận chậm thì cách t khá xa)
   streamId: number;
   hands: number;
   lms: NormLandmark[] | null; // tay đầu tiên, tọa độ chuẩn hóa của khung gốc (chưa lật)
@@ -38,6 +40,15 @@ class Tracker {
   // thống kê
   inferMs: number[] = [];
   detectTimes: number[] = [];
+  lastError = '';
+  handsSeen = 0; // số khung có tay kể từ khi nạp bộ nhận diện hiện tại
+  private make: ((d: 'GPU' | 'CPU') => Promise<HandLandmarker>) | null = null;
+  private probe: HandLandmarker | null = null; // bộ CPU dùng để đối chiếu với GPU
+  private probeState: 'off' | 'loading' | 'on' | 'done' = 'off';
+  private probeMs: number[] = [];
+  private lastProbe = 0;
+  private framesSinceInit = 0;
+  private nextAt = 0;
 
   constructor() {
     // Camera đổi luồng → đặt lại lịch khung (requestVideoFrameCallback gắn với luồng cũ có thể không bao giờ gọi lại).
@@ -73,16 +84,20 @@ class Tracker {
       } catch { /* dùng bản từ xa */ }
       this.modelSource = modelPath === LOCAL_MODEL ? 'local' : 'googleapis';
       this.numHands = state.settings.detectTwo ? 2 : 1;
-      const make = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(fileset, {
+      const make = this.make = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: modelPath, delegate },
         runningMode: 'VIDEO', numHands: this.numHands,
         minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
       });
-      if (state.settings.forceCPU) { this.lm = await make('CPU'); this.delegate = 'CPU'; }
+      const cpu = state.settings.forceCPU || state.settings.autoDelegate === 'CPU';
+      this.probeState = cpu ? 'done' : 'off';
+      this.framesSinceInit = 0; this.handsSeen = 0;
+      if (cpu) { this.lm = await make('CPU'); this.delegate = 'CPU'; }
       else { try { this.lm = await make('GPU'); this.delegate = 'GPU'; } catch { this.lm = await make('CPU'); this.delegate = 'CPU'; } }
       this.state = 'ready';
     } catch (e) {
       console.error(e);
+      this.lastError = String((e as any)?.message ?? e).slice(0, 120);
       this.state = 'error';
     }
     this.emitState();
@@ -122,9 +137,61 @@ class Tracker {
     }
   }
 
+  /** Khoảng cách trung vị giữa các lần nhận diện gần đây (ms); 0 khi chưa đủ dữ liệu. */
+  interval(): number {
+    const d = this.detectTimes.slice(-8);
+    if (d.length < 3) return 0;
+    return median(d.slice(1).map((x, i) => x - d[i])) ?? 0;
+  }
+
+  /** Kết quả còn mới hay không. Máy chậm được chờ lâu hơn, thay vì vứt kết quả. */
+  isFresh(r: FrameResult | null, now: number): boolean {
+    return !!r && now - r.done < Math.max(250, 2.5 * this.interval());
+  }
+
+  /**
+   * GPU của trình duyệt trên một số máy chạy rất chậm hoặc không trả về tay nào.
+   * Đối chiếu với CPU trên chính khung hình đang có, rồi giữ bộ chạy được và nhanh hơn.
+   */
+  private checkDelegate(v: HTMLVideoElement, gpuHands: number) {
+    if (this.sim || this.delegate !== 'GPU' || this.probeState === 'done') return;
+    const gpuMs = median(this.inferMs.slice(-8)) ?? 0;
+    const slow = this.framesSinceInit >= 6 && gpuMs > 90;
+    if (gpuHands > 0 && this.framesSinceInit >= 6 && !slow) { this.settle('GPU'); return; }
+    const blind = this.handsSeen === 0 && performance.now() - this.firstFrameAt > 1500;
+    if (!slow && !blind) return;
+    if (this.probeState === 'off') {
+      this.probeState = 'loading';
+      this.make!('CPU').then((lm) => { this.probe = lm; this.probeMs = []; this.probeState = 'on'; }).catch(() => { this.probeState = 'done'; });
+      return;
+    }
+    if (this.probeState !== 'on' || performance.now() - this.lastProbe < (gpuHands > 0 ? 0 : 700)) return;
+    const t0 = performance.now();
+    const res = this.probe!.detectForVideo(v, t0);
+    this.lastProbe = performance.now();
+    this.probeMs.push(this.lastProbe - t0);
+    const cpuHands = res.landmarks?.length ?? 0;
+    if (cpuHands > 0 && gpuHands === 0) { if (++this.cpuOnly >= 2) this.settle('CPU'); }
+    else if (cpuHands > 0 && gpuHands > 0 && this.probeMs.length >= 4) this.settle((median(this.probeMs.slice(-3)) ?? 1e9) < gpuMs ? 'CPU' : 'GPU');
+  }
+  private cpuOnly = 0;
+  private firstFrameAt = 0;
+
+  private settle(d: 'GPU' | 'CPU') {
+    this.probeState = 'done';
+    if (d === 'CPU' && this.probe) {
+      this.lm?.close();
+      this.lm = this.probe; this.delegate = 'CPU';
+      if (this.numHands !== 2) void this.lm.setOptions({ numHands: this.numHands });
+      this.inferMs = []; this.detectTimes = [];
+    } else this.probe?.close();
+    this.probe = null;
+    if (state.settings.autoDelegate !== d) { state.settings.autoDelegate = d; void saveSettings(); }
+  }
+
   private frame() {
     if (!this.running) return;
-    try { this.detect(); } catch (e) { console.warn(e); }
+    try { this.detect(); this.lastError = ''; } catch (e) { console.warn(e); this.lastError = String((e as any)?.message ?? e).slice(0, 120); }
     this.schedule();
   }
 
@@ -132,19 +199,24 @@ class Tracker {
     const v = camera.video;
     if ((!this.lm && !this.sim) || this.state !== 'ready' || camera.state !== 'on' || v.readyState < 2 || !v.videoWidth) return;
     if (document.hidden) return;
+    if (performance.now() < this.nextAt) return; // chừa thời gian cho vòng vẽ khi suy luận chậm
     const sid = camera.streamId;
     let t = performance.now();
     if (t <= this.lastTs) t = this.lastTs + 1; // timestamp đơn điệu
     this.lastTs = t;
     const t0 = performance.now();
     const res = this.sim ? simDetect() : this.lm!.detectForVideo(v, t);
-    const ms = performance.now() - t0;
+    const done = performance.now();
+    const ms = done - t0;
+    this.nextAt = done + Math.min(ms * 0.4, 40);
     if (sid !== camera.streamId) return; // kết quả của luồng cũ
     this.inferMs.push(ms); if (this.inferMs.length > 600) this.inferMs.shift();
     this.detectTimes.push(t); if (this.detectTimes.length > 120) this.detectTimes.shift();
     const srcW = v.videoWidth, srcH = v.videoHeight;
     const hands = res.landmarks?.length ?? 0;
-    const out: FrameResult = { t, streamId: sid, hands, lms: null, raw: null, handedness: '?', issue: 'none', palmFrac: 0, srcW, srcH, inferMs: ms };
+    if (!this.framesSinceInit++) this.firstFrameAt = done;
+    if (hands) this.handsSeen++;
+    const out: FrameResult = { t, done, streamId: sid, hands, lms: null, raw: null, handedness: '?', issue: 'none', palmFrac: 0, srcW, srcH, inferMs: ms };
     if (hands >= 1) {
       const lms = res.landmarks[0] as NormLandmark[];
       out.lms = lms;
@@ -158,6 +230,7 @@ class Tracker {
       }
     }
     for (const l of this.listeners) l(out);
+    this.checkDelegate(v, hands);
   }
 
   detectHz(): number | null {

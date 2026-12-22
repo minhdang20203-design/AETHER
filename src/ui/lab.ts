@@ -40,7 +40,11 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
   } });
   const guide = h('div', { class: 'stage-guide', 'aria-live': 'polite' });
   const capRing = h('div', { class: 'cap-ring' });
-  stage.el.append(guide, capRing, stage.switchBtn);
+  const diag = h('div', { class: 'diag mono' });
+  let diagT = 0;
+  // nút thu ngay trên khung camera: vừa thấy tay vừa bấm được
+  const shutter = h('button', { class: 'shutter', onclick: () => onCollect() });
+  stage.el.append(guide, capRing, diag, shutter, stage.switchBtn);
 
   const panel = h('div', { class: 'lab-panel' });
   const screen = h('div', { class: 'screen lab' }, topBar(t('lab_title'), { back: 'home' }), stage.el, panel, navBar('lab'));
@@ -122,12 +126,12 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
     lastFrame = r;
     if (r.hands === 0) {
       if (absentSince == null) absentSince = r.t;
-      if (r.t - absentSince > 300) released = true;
+      if (r.t - absentSince > 300) { released = true; if (hint === 'lower_hand') hint = ''; }
     } else absentSince = null;
 
     if (cap === 'arming') {
       if (r.issue === 'multi') return failCapture('one_hand');
-      if (r.t - armStart > 3000) return failCapture(r.hands ? (r.issue === 'tooFar' ? 'too_far' : 'hold_pose') : 'show_hand');
+      if (r.t - armStart > Math.max(3000, 10 * tracker.interval())) return failCapture(r.hands ? (r.issue === 'tooFar' ? 'too_far' : 'hold_pose') : 'show_hand');
       if (r.issue === 'ok' && r.lms) {
         wristHist.push([r.lms[0].x, r.lms[0].y]);
         if (wristHist.length > 3) wristHist.shift();
@@ -140,7 +144,7 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
       if (r.issue === 'ok' && r.raw) { frames.push(r.raw); palmFracs.push(r.palmFrac); }
       const el = r.t - capStart;
       if (el >= 500 && frames.length >= 5) finishCapture(r, el);
-      else if (el >= 1500) failCapture(r.issue === 'tooFar' ? 'too_far' : r.issue === 'edge' ? 'at_edge' : 'hold_pose');
+      else if (el >= Math.max(1500, 8 * tracker.interval())) failCapture(r.issue === 'tooFar' ? 'too_far' : r.issue === 'edge' ? 'at_edge' : 'hold_pose');
     }
   }
 
@@ -288,14 +292,27 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
     ctx.clearRect(0, 0, w, hh);
     const cover = stageCover(camera.video, w, hh);
     const r = lastFrame;
-    const fresh = r && performance.now() - r.t < 250;
+    const now = performance.now();
+    const fresh = tracker.isFresh(r, now);
+    if (now - diagT > 300) {
+      diagT = now;
+      const on = camera.state === 'on' && tracker.state === 'ready';
+      diag.hidden = !on;
+      shutter.hidden = !on;
+      shutter.disabled = cap !== 'idle';
+      const lbl = currentLabel(), sp = currentSplit();
+      const txt = test ? t('collect') : `${t('collect')} · ${state.trials.filter((x) => x.label === lbl && x.split === sp).length}`;
+      if (shutter.textContent !== txt) shutter.textContent = txt;
+      if (on) diag.textContent = tracker.lastError ? `⚠ ${tracker.lastError}` : `${tracker.delegate} · ${fresh ? Math.round(tracker.detectHz() ?? 0) : 0} Hz · ${Math.round(r?.inferMs ?? 0)} ms · ${t('hand')} ${fresh ? r!.hands : '–'}`;
+    }
     if (cover && fresh && r!.lms) drawHand(ctx, r!.lms, cover, camera.mirrored, cap === 'collecting' ? '#46EAB0' : '#52E5FF');
     // hướng dẫn
     let g = '';
     if (camera.state === 'on' && tracker.state === 'ready') {
       if (cap === 'arming') g = t('hold_pose');
       else if (cap === 'collecting') g = t('collecting');
-      else if (!fresh || r!.hands === 0) g = released ? (test ? `${t('test_prompt')} ${currentLabel() === UNKNOWN ? t('unknown_pose') : className(currentLabel())}` : t('show_hand')) : t('show_hand');
+      else if (!fresh) g = t('detecting');
+      else if (r!.hands === 0) g = released ? (test ? `${t('test_prompt')} ${currentLabel() === UNKNOWN ? t('unknown_pose') : className(currentLabel())}` : t('show_hand')) : t('show_hand');
       else if (r!.issue === 'multi') g = t('one_hand');
       else if (r!.issue === 'tooFar') g = t('too_far');
       else if (r!.issue === 'edge') g = t('at_edge');

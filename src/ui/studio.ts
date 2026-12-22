@@ -89,20 +89,21 @@ export function mountStudio(root: HTMLElement) {
   // ── mỗi khung nhận diện
   function onFrame(r: FrameResult) {
     lastFrame = r;
+    ctl.interval = tracker.interval();
     const st = stage.size();
     const cover = stageCover(camera.video, st.w, st.h);
     let ev: ReturnType<SpellController['update']> = [];
     if (r.hands === 0) {
       win.length = 0; lastPred = null; anchors = null; handAppearT = null; hintKey = 'show_hand';
-      ev = ctl.update(r.t, { hand: false, label: null });
+      ev = ctl.update(r.done, { hand: false, label: null });
     } else {
       if (handAppearT == null) handAppearT = r.t;
       if (r.lms && cover) anchors = computeAnchors(r.lms, cover, camera.mirrored);
-      if (r.issue === 'multi') { hintKey = 'one_hand'; lastPred = null; ev = ctl.update(r.t, { hand: true, multi: true, label: null }); }
+      if (r.issue === 'multi') { hintKey = 'one_hand'; lastPred = null; ev = ctl.update(r.done, { hand: true, multi: true, label: null }); }
       else if (r.issue !== 'ok' || !r.raw) {
         hintKey = r.issue === 'tooFar' ? 'too_far' : r.issue === 'edge' ? 'at_edge' : 'show_hand';
         lastPred = null;
-        ev = ctl.update(r.t, { hand: true, label: null });
+        ev = ctl.update(r.done, { hand: true, label: null });
       } else if (!cm) {
         hintKey = 'no_model';
       } else {
@@ -114,7 +115,7 @@ export function mountStudio(root: HTMLElement) {
         lastPred = p;
         const label = p && p.status === 'accepted' ? p.label : null;
         hintKey = label ? 'hold_pose' : p?.reason === 'distance' ? 'too_far_samples' : p?.reason === 'tie' ? 'tie' : 'too_few_votes';
-        ev = ctl.update(r.t, { hand: true, label });
+        ev = ctl.update(r.done, { hand: true, label });
       }
     }
     handleEvents(ev);
@@ -153,7 +154,7 @@ export function mountStudio(root: HTMLElement) {
     const ctx = fitCanvas(stage.overlay, w, hh);
     ctx.clearRect(0, 0, w, hh);
     const cover = stageCover(camera.video, w, hh);
-    if (!cover || !lastFrame || now - lastFrame.t > 250) return;
+    if (!cover || !lastFrame || !tracker.isFresh(lastFrame, now)) return;
     if (aiVision && lastFrame.lms) drawHand(ctx, lastFrame.lms, cover, camera.mirrored);
     if (!anchors || cinema) return;
     const { center, W } = anchors;

@@ -1,7 +1,7 @@
 // AETHER · trạng thái ứng dụng, lượt mẫu, phiên bản mô hình, lần đánh giá.
 import * as DB from './db';
 import { computeFeature, FeatureId } from './ml/features';
-import { calibrate, minVotesFor, predict, Sample, Prediction, looConfusion } from './ml/knn';
+import { calibrate, baseThreshold, minVotesFor, predict, Sample, Prediction, looConfusion } from './ml/knn';
 import { computeMetrics, UNKNOWN } from './ml/metrics';
 import { Lang } from './i18n';
 
@@ -22,7 +22,7 @@ export interface ModelVersion {
   id: string; name: string; createdAt: number; parent: string | null;
   classes: string[]; feature: FeatureId; k: number; voteRatio: number; minVotes: number;
   distMult: number | null; // null = tắt ngưỡng khoảng cách
-  calib: { status: 'calibrated' | 'insufficient'; p95: number | null; n: number; why?: string };
+  calib: { status: 'calibrated' | 'insufficient'; p95: number | null; floor?: number; n: number; why?: string };
   maxDist: number | null;
   samples: { id: string; label: string; raw: number[] }[]; // ảnh chụp bất biến của tập học
   detector: string; build: string;
@@ -38,7 +38,7 @@ export interface PerfLog { id: string; at: number; quality: Quality; delegate: s
 
 export interface Settings {
   lang: Lang; quality: Quality; reduceMotion: boolean; grace: boolean; detectTwo: boolean; debug: boolean;
-  participant: string; forceCPU: boolean; facing: 'user' | 'environment'; activeModelId: string | null; sessionCounter: number; currentSession: string;
+  participant: string; forceCPU: boolean; autoDelegate: 'GPU' | 'CPU' | null; facing: 'user' | 'environment'; activeModelId: string | null; sessionCounter: number; currentSession: string;
 }
 
 export const BUILTIN: ClassDef[] = [
@@ -57,7 +57,7 @@ const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers
 export const state = {
   settings: {
     lang: 'zh-Hant-TW', quality: 'balanced', reduceMotion: prefersReduced, grace: false, detectTwo: true, debug: false,
-    participant: 'P01', forceCPU: false, facing: 'user', activeModelId: null, sessionCounter: 1, currentSession: '',
+    participant: 'P01', forceCPU: false, autoDelegate: null, facing: 'user', activeModelId: null, sessionCounter: 1, currentSession: '',
   } as Settings,
   classes: [...BUILTIN] as ClassDef[],
   trials: [] as Trial[],
@@ -196,7 +196,7 @@ export function buildVersion(opts: { feature: FeatureId; k: number; distMult: nu
   const cm = compile(m);
   const c = calibrate(cm.samples, m.k);
   m.calib = c;
-  m.maxDist = c.status === 'calibrated' && m.distMult != null ? (c.p95 as number) * m.distMult : null;
+  m.maxDist = c.status === 'calibrated' && m.distMult != null ? baseThreshold(c) * m.distMult : null;
   return { ok: true, m };
 }
 

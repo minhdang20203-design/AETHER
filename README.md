@@ -27,7 +27,7 @@ Nothing to install. Open the live app link in **Safari** (iPhone) or **Chrome** 
 - Use the same hand for collecting samples and for casting. Left and right hands are not converted to each other.
 - Collect and demo in the same place. Samples are stored per browser, so Safari, Chrome and the home-screen app may not share them.
 - **Settings → Show debug info** displays FPS, detection rate, p50/p95 inference time, GPU/CPU, and activation, switch and cut counts.
-- If the landmarks look wrong or detection fails, turn on **Settings → Force CPU detection** and reload the page.
+- The line at the top right of the AI Lab camera view shows live status: GPU/CPU, detections per second, inference time and number of hands. If detection still fails, turn on **Settings → Force CPU detection** and reload the page.
 - After each session, use **Analytics → Export JSON backup** to keep your data. **Import backup** restores it.
 
 ## 2. Data collection protocol
@@ -42,7 +42,7 @@ Nothing to install. Open the live app link in **Safari** (iPhone) or **Chrome** 
 | – | Analytics · Offline comparison · Validation | Compare F0 / F05 / F1 / F2, k and the distance threshold. Pick a configuration, then update the model. |
 | C | Analytics · Start test | Test the locked version. The app prompts poses in shuffled order. Do not tune the model on C and then report C again. |
 
-To record a trial, choose a class, tap **Collect sample** and hold the pose for about half a second until the green ring fills. Rejected trials are counted by reason.
+To record a trial, choose a class, tap **Collect sample** on the camera view and hold the pose for about half a second until the green ring fills. Rejected trials are counted by reason.
 
 ## 3. Candidate revisions (R1–R3)
 
@@ -70,6 +70,8 @@ npm run build     # writes dist/
 ## 5. Notes and limitations
 
 - **Privacy:** camera frames and hand landmarks are processed on the phone and never uploaded. Files are created only when you tap an export button. The microphone is not used.
-- **Network:** the app downloads the MediaPipe hand model from `storage.googleapis.com`. Offline use is not supported.
+- **Network:** the MediaPipe hand model (`models/hand_landmarker.task`, by Google) is served from this site. Offline use is not supported.
+- **GPU or CPU:** the app starts on the GPU, compares it with the CPU on live frames, and keeps whichever one detects hands and runs faster on that phone.
+- **Rejection threshold:** the 95th percentile of leave-one-out distances, but never below 20% of the median distance to the nearest other class.
 - **Results:** a model version shows "Not tested" until an independent test has been run on it. Results from `?sim=1` are simulated and must not be reported.
 - The build ID appears at the bottom of the Home and Settings screens.

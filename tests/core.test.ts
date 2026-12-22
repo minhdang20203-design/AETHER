@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeFeature, toWidthUnits, componentMedian, frameQuality, NormLandmark } from '../src/ml/features';
-import { predict, minVotesFor, calibrate, Sample } from '../src/ml/knn';
+import { predict, minVotesFor, calibrate, baseThreshold, Sample } from '../src/ml/knn';
 import { computeMetrics, UNKNOWN } from '../src/ml/metrics';
 import { SpellController } from '../src/control';
 import { coverTransform, project } from '../src/project';
@@ -92,6 +92,18 @@ describe('T07 · KNN bỏ phiếu và từ chối', () => {
   });
 });
 
+describe('Ngưỡng từ chối có mức sàn', () => {
+  it('mẫu gần như trùng nhau: rung nhẹ vẫn được nhận, tư thế ở giữa hai lớp vẫn bị từ chối', () => {
+    const S = [0, 0.001, 0.002, 0.003, 0.004].map((x) => s1('a' + x, 'A', x)).concat([10, 10.001, 10.002, 10.003, 10.004].map((x) => s1('b' + x, 'B', x)));
+    const c = calibrate(S, 3);
+    expect(c.p95!).toBeLessThan(0.01);
+    const max = baseThreshold(c);
+    expect(max).toBeCloseTo(2, 1);
+    expect(predict(S, [0.3], 3, 3, max).label).toBe('A');
+    expect(predict(S, [4], 3, 3, max).reason).toBe('distance');
+  });
+});
+
 describe('T08 · luật thời gian', () => {
   it('kích hoạt đúng một lần ở 300 ms, mất tay cắt ≤150 ms, tắt hết sau 250 ms', () => {
     const c = new SpellController();
@@ -125,6 +137,16 @@ describe('T08 · luật thời gian', () => {
     const ev = c.update(350, { hand: true, multi: true, label: null });
     ev.push(...c.tick(460));
     expect(ev.some((e) => e.type === 'cut' && (e as any).cause === 'multi')).toBe(true);
+  });
+  it('máy chậm (400 ms mỗi kết quả): phép vẫn giữ được, mất tay vẫn cắt', () => {
+    const c = new SpellController();
+    c.interval = 400;
+    const ev: any[] = [];
+    for (let t = 0; t <= 4000; t += 16) ev.push(...(t % 400 === 0 ? c.update(t, { hand: true, label: 'solaris' }) : c.tick(t)));
+    expect(ev.map((e) => e.type)).toEqual(['activate']);
+    ev.push(...c.update(4400, { hand: false, label: null }));
+    for (let t = 4416; t < 4600; t += 16) ev.push(...c.tick(t));
+    expect(ev.map((e) => e.type)).toEqual(['activate', 'cut']);
   });
   // Ghi lại rủi ro A của R0: xòe → nắm đi qua tư thế bị từ chối.
   const transition = (grace: boolean) => {

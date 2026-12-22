@@ -14,5 +14,8 @@
 | D8 | Mô hình lưu mã lượt | Mô hình lưu ảnh chụp bất biến của tập học (mã + nhãn + mốc) | Xóa lượt mẫu không làm hỏng phiên bản cũ, mọi kết quả truy được về đúng mô hình |
 | D9 | — | Tùy chọn ép CPU cho Hand Landmarker | Dự phòng khi GPU trên Safari iOS trục trặc |
 | D10 | `trials.csv` | Thêm các cột build_id, camera_facing, timestamp, mean_distance, detector_version, palm_frac | Theo R0 mục 4 |
+| D11 | Kết quả quá 250 ms coi như cũ | Hạn này co giãn theo nhịp nhận diện thực tế | Báo lỗi trên máy Android thật (22/12, 20:38): tay rõ trong khung nhưng app không vẽ mốc. Tái hiện bằng ảnh đó với mô hình thật: suy luận > 250 ms thì mọi kết quả bị bỏ |
+| D12 | Chỉ dùng GPU, lỗi mới sang CPU | Tự đối chiếu GPU với CPU trên khung thật rồi chọn | GPU trong trình duyệt có thể rất chậm hoặc không trả về tay mà không báo lỗi |
+| D13 | Ngưỡng = p95 bỏ-một-lượt | Thêm mức sàn 20% khoảng cách trung vị tới lớp khác gần nhất | Các lượt quá giống nhau cho p95 nhỏ hơn độ rung của tay, tư thế đúng 3/3 phiếu vẫn bị từ chối |
 
 Chưa làm (cắt theo thứ tự R0): 雙視圖, Portal, Supernova, ANN, PCA, âm thanh, ngoại tuyến, biến dạng nền của Abyss.

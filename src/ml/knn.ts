@@ -62,9 +62,30 @@ export function predict(samples: Sample[], q: number[], k: number, minVotes: num
 export interface Calibration {
   status: 'calibrated' | 'insufficient';
   p95: number | null;
+  floor?: number; // mức sàn = FLOOR_RATIO × khoảng cách trung vị tới lớp khác gần nhất
   n: number; // số dự đoán bỏ-một-lượt có nhãn đứng đầu đúng
   why?: 'perClass' | 'fewCorrect' | 'degenerate';
 }
+
+/**
+ * Khi các lượt học quá giống nhau, p95 nhỏ hơn cả độ rung của tay lúc chạy trực tiếp và tư thế đúng cũng bị từ chối.
+ * Mức sàn gắn với khoảng cách giữa các lớp nên không phụ thuộc đơn vị của đặc trưng.
+ */
+export const FLOOR_RATIO = 0.2;
+export function classGapFloor(samples: Sample[]): number {
+  const gaps: number[] = [];
+  for (const a of samples) {
+    let m = Infinity;
+    for (const b of samples) if (b.label !== a.label) m = Math.min(m, dist(a.vec, b.vec));
+    if (Number.isFinite(m)) gaps.push(m);
+  }
+  if (!gaps.length) return 0;
+  gaps.sort((x, y) => x - y);
+  return FLOOR_RATIO * gaps[gaps.length >> 1];
+}
+
+/** Ngưỡng khoảng cách thực dùng, trước hệ số nhân. */
+export function baseThreshold(c: Calibration): number { return Math.max(c.p95 ?? 0, c.floor ?? 0); }
 
 /** Ngưỡng khoảng cách = phân vị 95 (nearest-rank) của meanDist trên các dự đoán bỏ-một-lượt có nhãn đầu đúng. */
 export function calibrate(samples: Sample[], k: number): Calibration {
@@ -80,8 +101,9 @@ export function calibrate(samples: Sample[], k: number): Calibration {
   if (ds.length < Math.max(6, 2 * per.size)) return { status: 'insufficient', p95: null, n: ds.length, why: 'fewCorrect' };
   ds.sort((a, b) => a - b);
   const p95 = ds[Math.max(0, Math.ceil(0.95 * ds.length) - 1)];
-  if (!(p95 > 1e-9)) return { status: 'insufficient', p95: null, n: ds.length, why: 'degenerate' };
-  return { status: 'calibrated', p95, n: ds.length };
+  const floor = classGapFloor(samples);
+  if (!(Math.max(p95, floor) > 1e-9)) return { status: 'insufficient', p95: null, n: ds.length, why: 'degenerate' };
+  return { status: 'calibrated', p95, floor, n: ds.length };
 }
 
 /** Dự đoán chéo bỏ-một-lượt: dùng để cảnh báo lớp mới quá gần lớp cũ. */

@@ -88,7 +88,7 @@ export function mountAnalytics(root: HTMLElement, params: URLSearchParams) {
       h('div', { class: 'kv mono' },
         h('span', null, t('feature_label')), h('span', null, `${m.feature} · k=${m.k} · ≥${m.minVotes} (${Math.round(m.voteRatio * 100)}%)`),
         h('span', null, t('stat_classes')), h('span', null, m.classes.map((c) => `${className(c)}(${m.samples.filter((s) => s.label === c).length})`).join(' ')),
-        h('span', null, t('calib_status')), h('span', null, m.calib.status === 'calibrated' ? `${t('calibrated')} · p95=${fmtNum(m.calib.p95, 3)} · n=${m.calib.n}` : `${t('uncalibrated')} (${m.calib.why ?? ''})`),
+        h('span', null, t('calib_status')), h('span', null, m.calib.status === 'calibrated' ? `${t('calibrated')} · p95=${fmtNum(m.calib.p95, 3)} · floor=${fmtNum(m.calib.floor, 3)} · n=${m.calib.n}` : `${t('uncalibrated')} (${m.calib.why ?? ''})`),
         h('span', null, 'maxDist'), h('span', null, m.maxDist != null ? `${fmtNum(m.maxDist, 3)} (×${m.distMult})` : t('off')),
         h('span', null, t('build')), h('span', null, `${m.build} · ${m.detector}`)));
   };
