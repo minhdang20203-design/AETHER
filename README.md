@@ -1,63 +1,73 @@
-# AETHER W15 · Bản chạy được
+# AETHER · The Art of Intelligent Magic
 
-基於機器學習之即時手勢辨識與3D魔法互動系統 — web app chạy trên điện thoại. Camera → MediaPipe 21 mốc → đặc trưng F1 → KNN có từ chối → luật thời gian → hiệu ứng 3D (three.js).
+基於機器學習之即時手勢辨識與3D魔法互動系統
 
-Mã bản (build) hiện ở cuối trang Home và trang 設定. Mỗi ảnh chụp minh chứng nên thấy được mã này.
+A mobile web app that recognizes hand gestures in real time and turns them into 3D magic. You record your own gesture samples, and a KNN classifier learns from them on the device.
 
-## 1. Đưa lên GitHub Pages (khoảng 10 phút)
+**Live app: https://minhdang20203-design.github.io/AETHER/**
 
-1. Vào github.com, tạo repo mới, ví dụ `aether-w15`, để **Public** (Pages miễn phí cần repo public).
-2. Giải nén `AETHER_W15_dist.zip`. Trong repo chọn **Add file → Upload files**, kéo **toàn bộ nội dung bên trong** thư mục `dist` vào. `index.html` phải nằm ở gốc repo, cùng các thư mục `assets`, `mediapipe` và tệp `.nojekyll`. Bấm Commit.
-   - Nếu trình duyệt không kéo được tệp ẩn `.nojekyll` thì cũng không sao.
-3. Vào **Settings → Pages → Build and deployment**: Source = *Deploy from a branch*, Branch = `main`, thư mục `/ (root)`. Bấm Save.
-4. Đợi 1–2 phút. Địa chỉ app: `https://<tên-github>.github.io/aether-w15/`.
+Pipeline: camera → MediaPipe (21 hand landmarks) → F1 features → KNN with rejection → timing rules → 3D effects (three.js)
 
-Lần mở đầu tiên, app tải mô hình bàn tay (khoảng 7,5 MB) từ `storage.googleapis.com`. Không gửi đi ảnh hay mốc tay. Nếu muốn app không gọi ra ngoài: tải tệp `hand_landmarker.task` (float16) từ trang MediaPipe Hand Landmarker, đặt vào thư mục `models/` của repo. App sẽ tự dùng tệp đó.
-
-## 2. Thử trên điện thoại
-
-- **iPhone**: mở địa chỉ trên bằng Safari. **Android**: mở bằng Chrome.
-- Thu mẫu và trình diễn trong **cùng một nơi**. Safari và app "Thêm vào màn hình chính" có kho dữ liệu riêng, mẫu thu ở nơi này không thấy ở nơi kia.
-- 設定 → bật **顯示除錯資訊** để thấy FPS, tần số nhận diện, p50/p95, GPU/CPU và số lần kích hoạt, chuyển phép, cắt phép.
-- Nếu camera đen hoặc mốc tay lệch trên iPhone: 設定 → **強制使用 CPU 辨識**, rồi tải lại trang.
-- Sau mỗi buổi thu: 模型分析 → **匯出備份 JSON** để giữ dữ liệu. Có thể nhập lại bằng **匯入備份**.
-
-## 3. Kịch bản thu dữ liệu (đề xuất, rút gọn theo EXPERIMENTS.md)
-
-| Bước | Ở đâu | Làm gì |
-|---|---|---|
-| A1 | AI 實驗室 · 訓練 · 近 | Solaris 5, Abyss 5. Thả tay giữa hai lượt. |
-| A2 | 新階段 · 訓練 · 遠 | Solaris 5, Abyss 5 (đứng xa hơn, tay vẫn ≥ 8% cạnh ngắn) |
-| — | 更新模型 · F1 · k=3 | Thử ngay ở 魔法工坊: xòe → nắm → thả |
-| A3 | 訓練 | Glacia 5+5, Voltaris 5+5 (gần/xa), rồi 更新模型 k=5 |
-| B | 新階段 · 驗證 | Mỗi lớp 3 gần + 2 xa; 陌生手勢 10 lượt (giơ ngón cái, co nửa bàn tay, ...) |
-| — | 模型分析 · 離線比較 · 驗證 | So F0 / F05 / F1 / F2, k, ngưỡng khoảng cách. Chọn cấu hình → 更新模型 |
-| C | 模型分析 · 開始測試 | Khóa bản đã chọn. App nhắc nhãn theo thứ tự trộn (ví dụ 5/lớp + 10 tư thế lạ). Không chỉnh mô hình rồi báo lại trên cùng C. |
-
-Mỗi lượt thu: chọn lớp, bấm 收集樣本, giữ tay khoảng nửa giây. Vòng xanh chạy hết là xong. Lượt bị loại được đếm theo lý do.
-
-## 4. Ứng viên cho R1–R3 (phải quan sát thật mới ghi)
-
-| Mã | Cách tạo minh chứng trước/sau cùng điều kiện |
+| Spell | Gesture |
 |---|---|
-| R1 · chuyển phép | 設定 tắt 轉換緩衝 (đúng đặc tả gốc). Trong 魔法工坊 đổi xòe → nắm chậm 10 lần, chụp HUD gỡ lỗi (số `act / sw / cut`). Bật 轉換緩衝, lặp lại 10 lần, chụp lại. Nếu không thấy khác biệt thì **không** dùng mục này. |
-| R2 · chuẩn hóa | 模型分析 → 離線比較, cột 近/遠: so F0 với F1 (và F05 để tách tịnh tiến với tỷ lệ). Chụp bảng. Chọn đặc trưng theo số liệu. |
-| R3 · từ chối tư thế lạ | Cùng bảng: đổi 距離門檻倍率 (關 / ×1 / ×1.5 / ×2). Xem 陌生手勢誤觸率 và 已知手勢拒絕率. Chọn ngưỡng trên tập 驗證, rồi kiểm thử trên C. |
-| Dự phòng | Lite và Balanced (FPS trong 效能紀錄), CPU và GPU trên iPhone, hoặc bố cục/quyền camera nếu đó là vấn đề thật. |
+| Solaris | Open palm facing the camera |
+| Abyss | Fist |
+| Glacia | V sign (index and middle finger) |
+| Voltaris | Index finger only |
+| Custom | Any static pose you teach it |
 
-## 5. Phát triển
+## 1. Using it on a phone
+
+Nothing to install. Open the live app link in **Safari** (iPhone) or **Chrome** (Android) and allow camera access when asked.
+
+- The interface starts in Traditional Chinese. Tap the language button at the top of the Home screen to switch to Vietnamese or English. The labels below are the English ones.
+- Quick start: **AI Lab** → **Enable camera** → collect at least 5 samples each for Solaris and Abyss → **Update model** → open **Studio** and try open palm → fist → lower your hand.
+- Use the same hand for collecting samples and for casting. Left and right hands are not converted to each other.
+- Collect and demo in the same place. Samples are stored per browser, so Safari, Chrome and the home-screen app may not share them.
+- **Settings → Show debug info** displays FPS, detection rate, p50/p95 inference time, GPU/CPU, and activation, switch and cut counts.
+- If the landmarks look wrong or detection fails, turn on **Settings → Force CPU detection** and reload the page.
+- After each session, use **Analytics → Export JSON backup** to keep your data. **Import backup** restores it.
+
+## 2. Data collection protocol
+
+| Step | Where | What to do |
+|---|---|---|
+| A1 | AI Lab · Train · Near | 5 Solaris, 5 Abyss. Lower your hand between trials. |
+| A2 | New session · Train · Far | 5 Solaris, 5 Abyss, standing further away |
+| – | Update model · F1 · k=3 | Try it in the Studio |
+| A3 | Train | 5 near + 5 far each for Glacia and Voltaris, then update the model with k=5 |
+| B | New session · Validation | 3 near + 2 far per class, plus 10 unknown poses (thumbs-up, half fist, ...) |
+| – | Analytics · Offline comparison · Validation | Compare F0 / F05 / F1 / F2, k and the distance threshold. Pick a configuration, then update the model. |
+| C | Analytics · Start test | Test the locked version. The app prompts poses in shuffled order. Do not tune the model on C and then report C again. |
+
+To record a trial, choose a class, tap **Collect sample** and hold the pose for about half a second until the green ring fills. Rejected trials are counted by reason.
+
+## 3. Candidate revisions (R1–R3)
+
+Each one is recorded only if the problem is actually observed on a phone, with before and after measured under the same conditions.
+
+| ID | How to compare |
+|---|---|
+| R1 · Spell transition | With **Transition grace** off, change slowly from open palm to fist 10 times and note the `act / sw / cut` counts. Turn it on and repeat. |
+| R2 · Normalization | In the offline comparison, compare F0 with F1 in the Near and Far columns. F05 separates the effect of position from the effect of scale. |
+| R3 · Unknown-pose rejection | Change the distance threshold (Off / ×1 / ×1.5 / ×2) and compare the unknown-pose and rejection rates. Choose on Validation data, then confirm on C. |
+
+## 4. Development
+
+The `main` branch holds the built site. The source code is on the [`source`](https://github.com/minhdang20203-design/AETHER/tree/source) branch.
 
 ```bash
+git clone -b source https://github.com/minhdang20203-design/AETHER.git
+cd AETHER
 npm install
-npm test          # 19 phép thử: T04, T06, T07, T08, T13
-npm run dev       # http://localhost:5173 ; thêm ?sim=1 để dùng mốc tay mô phỏng (chỉ có ở bản dev)
-npm run build     # tạo dist/
+npm test          # 19 tests: features, KNN, timing, projection, metrics
+npm run dev       # http://localhost:5173, add ?sim=1 for simulated landmarks (dev only)
+npm run build     # writes dist/
 ```
 
-`harness.html` (chỉ bản dev) vẽ thử bốn hiệu ứng bằng điểm neo tổng hợp.
+## 5. Notes and limitations
 
-## 6. Ghi chú trung thực
-
-- Kết quả trong chế độ `?sim=1` là dữ liệu mô phỏng, **không** được đưa vào báo cáo.
-- Số đo chỉ có sau khi chạy trên điện thoại thật. App hiện 尚未測試 cho tới khi có lần kiểm thử độc lập.
-- Ngoại tuyến **chưa** hỗ trợ: cần mạng để tải mô hình lần đầu (không có service worker).
+- **Privacy:** camera frames and hand landmarks are processed on the phone and never uploaded. Files are created only when you tap an export button. The microphone is not used.
+- **Network:** the app downloads the MediaPipe hand model from `storage.googleapis.com`. Offline use is not supported.
+- **Results:** a model version shows "Not tested" until an independent test has been run on it. Results from `?sim=1` are simulated and must not be reported.
+- The build ID appears at the bottom of the Home and Settings screens.
