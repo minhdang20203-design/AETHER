@@ -1,0 +1,235 @@
+import * as THREE from 'three';
+import { t } from '../i18n';
+import { camera } from '../camera';
+import { tracker, FrameResult } from '../tracker';
+import { SpellController } from '../control';
+import { computeAnchors, Anchors } from '../project';
+import { componentMedian } from '../ml/features';
+import type { Prediction } from '../ml/knn';
+import { state, activeModel, predictWith, classById, className, saveSettings, savePerf, uid, evalsFor } from '../store';
+import { median, percentile } from '../ml/metrics';
+import { VFX, EffectBinding } from '../vfx/scene';
+import { h, icon, toast, announce, drawHand, fitCanvas, stageCover, fmtNum } from './dom';
+import { createStage } from './stage';
+import { go } from './shell';
+
+const SPELL_KEY: Record<string, string> = { solaris: 'spell_solaris', abyss: 'spell_abyss', glacia: 'spell_glacia', voltaris: 'spell_voltaris' };
+
+export function mountStudio(root: HTMLElement) {
+  const s = state.settings;
+  const cm = activeModel();
+  if (!cm) {
+    root.append(h('div', { class: 'screen' },
+      h('header', { class: 'topbar' }, h('a', { href: '#/home', class: 'icon-btn', 'aria-label': t('back') }, icon('back')), h('h1', { class: 'topbar-title' }, t('nav_studio')), h('span', { class: 'icon-btn ghost' })),
+      h('main', { class: 'page' }, h('section', { class: 'card' }, h('p', null, t('no_model')), h('p', { class: 'dim small' }, t('first_hint')),
+        h('button', { class: 'btn-primary', onclick: () => go('lab') }, icon('lab', 20), t('cta_first'))))));
+    return () => {};
+  }
+  const ctl = new SpellController({ graceEnabled: s.grace });
+  let aiVision = false;
+  let cinema = false;
+  let lastFrame: FrameResult | null = null;
+  let lastPred: Prediction | null = null;
+  let anchors: Anchors | null = null;
+  let hintKey = 'show_hand';
+  const win: { t: number; raw: number[] }[] = [];
+  let handAppearT: number | null = null;
+  const activationMs: number[] = [];
+  let activations = 0, switches = 0, cuts = 0;
+  const startedAt = performance.now();
+  tracker.resetStats();
+
+  // ── giao diện
+  const spellName = h('div', { class: 'spell-name' });
+  const spellSub = h('div', { class: 'spell-sub' });
+  const stateLine = h('div', { class: 'state-line', 'aria-live': 'off' });
+  const badge = h('span', { class: 'badge' });
+  const band = h('div', { class: 'studio-band' }, h('div', { class: 'band-row' }, h('div', null, spellName, spellSub), badge), stateLine);
+  const aiPanel = h('div', { class: 'ai-panel', hidden: true });
+  const debug = h('div', { class: 'debug mono', hidden: !s.debug });
+  const camChip = h('span', { class: 'chip small' });
+  const btnAI = h('button', { class: 'pill', 'aria-pressed': 'false', onclick: () => { aiVision = !aiVision; btnAI.setAttribute('aria-pressed', String(aiVision)); btnAI.classList.toggle('on', aiVision); aiPanel.hidden = !aiVision; } }, icon('eye', 18), t('ai_vision'));
+  const btnCinema = h('button', { class: 'icon-btn glass', 'aria-label': t('cinema'), onclick: () => setCinema(true) }, icon('film'));
+  const exitCinema = h('button', { class: 'icon-btn glass cinema-exit', 'aria-label': t('cinema'), onclick: () => setCinema(false) }, icon('back'));
+  const topRow = h('div', { class: 'studio-top' },
+    h('a', { href: '#/home', class: 'icon-btn glass', 'aria-label': t('back') }, icon('back')),
+    camChip,
+    h('div', { class: 'row gap8' }, btnCinema, h('button', { class: 'icon-btn glass', 'aria-label': t('switch_camera'), onclick: () => { resetLive(); camera.switch(); } }, icon('switch'))));
+
+  let vfx: VFX | null = null;
+  const stage = createStage({ className: 'studio-stage', onFrame, onCamera: () => { resetLive(); updateChip(); } });
+  const screen = h('div', { class: 'screen studio' }, stage.el, topRow, h('div', { class: 'studio-bottom' }, h('div', { class: 'row center' }, btnAI), aiPanel, band), exitCinema, debug);
+  root.append(screen);
+
+
+  // ── 3D
+  const makeVfx = () => {
+    try {
+      vfx = new VFX(stage.layer, s.quality, s.reduceMotion);
+      vfx.onLost = () => { toast(t('webgl_off')); };
+      vfx.onAutoDown = (q) => { s.quality = q; saveSettings(); toast(t('auto_down') + ' · ' + t('quality_' + q)); };
+      resize();
+    } catch { vfx = null; toast(t('webgl_off')); }
+  };
+  const resize = () => { const { w, h: hh } = stage.size(); vfx?.resize(w, hh); vfx?.clear(); };
+  window.addEventListener('resize', resize);
+  makeVfx();
+
+  function setCinema(on: boolean) { cinema = on; screen.classList.toggle('cinema', on); }
+  function updateChip() { camChip.textContent = camera.state === 'on' ? (camera.facing === 'user' ? '● ' + t('cam_on') + ' · 前' : '● ' + t('cam_on') + ' · 後') : t('cam_off'); }
+  updateChip();
+
+  function resetLive() {
+    ctl.reset(); win.length = 0; lastPred = null; anchors = null; handAppearT = null; vfx?.clear();
+  }
+
+  const bind = (label: string): EffectBinding | null => {
+    const c = classById(label);
+    if (!c) return null;
+    return { effect: c.effect, tint: new THREE.Color(c.color), tintMix: c.builtin ? 0 : 0.6 };
+  };
+
+  // ── mỗi khung nhận diện
+  function onFrame(r: FrameResult) {
+    lastFrame = r;
+    const st = stage.size();
+    const cover = stageCover(camera.video, st.w, st.h);
+    let ev: ReturnType<SpellController['update']> = [];
+    if (r.hands === 0) {
+      win.length = 0; lastPred = null; anchors = null; handAppearT = null; hintKey = 'show_hand';
+      ev = ctl.update(r.t, { hand: false, label: null });
+    } else {
+      if (handAppearT == null) handAppearT = r.t;
+      if (r.lms && cover) anchors = computeAnchors(r.lms, cover, camera.mirrored);
+      if (r.issue === 'multi') { hintKey = 'one_hand'; lastPred = null; ev = ctl.update(r.t, { hand: true, multi: true, label: null }); }
+      else if (r.issue !== 'ok' || !r.raw) {
+        hintKey = r.issue === 'tooFar' ? 'too_far' : r.issue === 'edge' ? 'at_edge' : 'show_hand';
+        lastPred = null;
+        ev = ctl.update(r.t, { hand: true, label: null });
+      } else if (!cm) {
+        hintKey = 'no_model';
+      } else {
+        // cửa sổ ngắn gồm các khung gần nhất để giảm rung
+        win.push({ t: r.t, raw: r.raw });
+        while (win.length > 3 || (win.length && r.t - win[0].t > 160)) win.shift();
+        const q = componentMedian(win.map((x) => x.raw));
+        const p = predictWith(cm, q);
+        lastPred = p;
+        const label = p && p.status === 'accepted' ? p.label : null;
+        hintKey = label ? 'hold_pose' : p?.reason === 'distance' ? 'too_far_samples' : p?.reason === 'tie' ? 'tie' : 'too_few_votes';
+        ev = ctl.update(r.t, { hand: true, label });
+      }
+    }
+    handleEvents(ev);
+  }
+
+  function handleEvents(ev: ReturnType<SpellController['update']>) {
+    for (const e of ev) {
+      if (e.type === 'activate' || e.type === 'switch') {
+        if (e.type === 'activate') activations++; else switches++;
+        if (handAppearT != null && e.type === 'activate') activationMs.push(e.t - handAppearT);
+        const lbl = e.type === 'activate' ? e.label : e.to;
+        announce(className(lbl));
+        if (navigator.vibrate && !s.reduceMotion) navigator.vibrate(12);
+      } else if (e.type === 'cut') cuts++;
+    }
+  }
+
+  // ── vòng vẽ duy nhất
+  let raf = 0;
+  let last = performance.now();
+  let hudT = 0;
+  const loop = (now: number) => {
+    raf = requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    handleEvents(ctl.tick(now));
+    const view = ctl.view(now);
+    if (vfx && !vfx.lost) { vfx.update(now, dt, { view, bind, anchors: view.active ? anchors : null }); vfx.render(); }
+    drawOverlay(view, now);
+    if (now - hudT > 120) { hudT = now; updateHud(view); }
+  };
+  raf = requestAnimationFrame(loop);
+
+  function drawOverlay(view: ReturnType<SpellController['view']>, now: number) {
+    const { w, h: hh } = stage.size();
+    const ctx = fitCanvas(stage.overlay, w, hh);
+    ctx.clearRect(0, 0, w, hh);
+    const cover = stageCover(camera.video, w, hh);
+    if (!cover || !lastFrame || now - lastFrame.t > 250) return;
+    if (aiVision && lastFrame.lms) drawHand(ctx, lastFrame.lms, cover, camera.mirrored);
+    if (!anchors || cinema) return;
+    const { center, W } = anchors;
+    const R = W * 0.95;
+    ctx.lineWidth = 3;
+    if (view.pendingLabel && view.pendingLabel !== view.active) {
+      ctx.strokeStyle = '#965FFF';
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(center.x, center.y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * view.pendingProgress); ctx.stroke();
+    } else if (view.rejecting && !view.emitting) {
+      ctx.strokeStyle = 'rgba(241,244,255,0.75)';
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath(); ctx.arc(center.x, center.y, R, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(5,7,17,0.7)';
+      const txt = t('unrecognized');
+      const tw = ctx.measureText(txt).width + 16;
+      ctx.fillRect(center.x - tw / 2, center.y + R + 8, tw, 24);
+      ctx.fillStyle = '#F1F4FF';
+      ctx.fillText(txt, center.x, center.y + R + 25);
+    }
+  }
+
+  function updateHud(view: ReturnType<SpellController['view']>) {
+    // dải tên phép
+    const act = view.active && view.emitting ? view.active : null;
+    const c = act ? classById(act) : null;
+    spellName.textContent = c ? c.name.toUpperCase() : '—';
+    spellSub.textContent = c ? (c.builtin ? t(SPELL_KEY[c.id]) : t('effect_template') + ' · ' + c.effect) : '';
+    const hk = camera.state !== 'on' ? 'cam_off' : (!lastFrame || lastFrame.hands === 0) ? 'show_hand' : hintKey;
+    stateLine.textContent = act && hk === 'hold_pose' ? `${t('stable')} · ${className(act)}` : t(hk);
+    if (cm) {
+      const tested = evalsFor(cm.m.id).length > 0;
+      badge.textContent = `${cm.m.name} · ${cm.m.calib.status === 'calibrated' ? (tested ? '' : t('not_tested')) : t('uncalibrated')}`.replace(/ · $/, '');
+    } else badge.textContent = t('none');
+    // AI 視覺
+    if (aiVision && cm) {
+      const p = lastPred;
+      const rows = (p?.voteTable ?? []).slice(0, 3).map(([lbl, n]) => h('div', { class: 'vote-row' },
+        h('span', { class: 'vote-name' }, className(lbl)),
+        h('span', { class: 'vote-bar' }, h('i', { style: { width: `${(n / cm.m.k) * 100}%` } })),
+        h('span', { class: 'mono' }, `${n}/${cm.m.k}`)));
+      const instant = p ? (p.status === 'accepted' ? className(p.label!) : `${t('unrecognized')} · ${p.reason === 'distance' ? t('too_far_samples') : p.reason === 'tie' ? t('tie') : t('too_few_votes')}`) : '—';
+      aiPanel.replaceChildren(
+        h('div', { class: 'ai-head mono' }, `${cm.m.name} · ${cm.m.feature} · k=${cm.m.k} · ≥${cm.m.minVotes}`),
+        h('div', { class: 'ai-grid' },
+          h('span', { class: 'dim' }, t('instant')), h('span', null, instant),
+          h('span', { class: 'dim' }, t('stable')), h('span', null, act ? className(act) : '—'),
+          h('span', { class: 'dim' }, t('votes')), h('span', { class: 'mono' }, p?.top ? `${p.votes}/${cm.m.k} (${className(p.top)})` : '—'),
+          h('span', { class: 'dim' }, 'dist'), h('span', { class: 'mono' }, `${fmtNum(p?.meanDist, 3)} / ${cm.m.maxDist != null ? fmtNum(cm.m.maxDist, 3) : t('uncalibrated')}`),
+          h('span', { class: 'dim' }, t('infer_ms')), h('span', { class: 'mono' }, `${fmtNum(lastFrame?.inferMs, 1)} ms · ${fmtNum(tracker.detectHz(), 0)} Hz`),
+        ),
+        ...rows);
+    }
+    if (s.debug) {
+      debug.hidden = false;
+      debug.textContent = `FPS ${fmtNum(vfx?.fps(), 0)} · det ${fmtNum(tracker.detectHz(), 0)}Hz · inf p50 ${fmtNum(median(tracker.inferMs), 1)} p95 ${fmtNum(percentile(tracker.inferMs, 0.95), 1)}ms · ${tracker.delegate}/${tracker.modelSource} · q=${vfx?.quality ?? 'none'} · act ${activations} sw ${switches} cut ${cuts} · grace ${s.grace ? 'on' : 'off'}`;
+    }
+  }
+
+  return () => {
+    cancelAnimationFrame(raf);
+    window.removeEventListener('resize', resize);
+    const dur = (performance.now() - startedAt) / 1000;
+    if (dur > 10 && tracker.inferMs.length > 20) {
+      savePerf({
+        id: uid('perf'), at: Date.now(), quality: vfx?.quality ?? s.quality, delegate: tracker.delegate,
+        renderFps: vfx?.fps() ?? null, detectHz: tracker.detectHz(), inferP50: median(tracker.inferMs), inferP95: percentile(tracker.inferMs, 0.95),
+        activationMs: activationMs.slice(-50), durationS: Math.round(dur), ua: navigator.userAgent,
+      });
+    }
+    vfx?.dispose();
+    stage.destroy();
+  };
+}

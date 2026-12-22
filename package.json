@@ -1,0 +1,27 @@
+{
+  "name": "aether-w15",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "npm run prepare-wasm && vite",
+    "build": "npm run prepare-wasm && tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "prepare-wasm": "node -e \"require('fs').cpSync('node_modules/@mediapipe/tasks-vision/wasm','public/mediapipe/wasm',{recursive:true})\""
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^0.10.21",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}
