@@ -338,5 +338,9 @@ function simDetect(): any {
   const scale: number = w.__simScale ?? 1.6;
   if (pose === 'none') return { landmarks: [], handedness: [] };
   if (pose === 'two') return { landmarks: [simHand('open', -0.2, scale), simHand('open', 0.2, scale)], handedness: [[{ categoryName: 'Right' }], [{ categoryName: 'Left' }]] };
-  return { landmarks: [simHand(pose, w.__simX ?? 0, scale)], handedness: [[{ categoryName: 'Right' }]] };
+  return { landmarks: [simRotate(simHand(pose, w.__simX ?? 0, scale), w.__simRot ?? 0)], handedness: [[{ categoryName: 'Right' }]] };
+}
+function simRotate(p: NormLandmark[], deg: number): NormLandmark[] {
+  const r = (deg * Math.PI) / 180, v = camera.video, ar = v.videoWidth ? v.videoHeight / v.videoWidth : 1;
+  return p.map((q) => { const x = q.x - p[0].x, y = (q.y - p[0].y) * ar; return { x: p[0].x + x * Math.cos(r) - y * Math.sin(r), y: p[0].y + (x * Math.sin(r) + y * Math.cos(r)) / ar, z: q.z }; });
 }

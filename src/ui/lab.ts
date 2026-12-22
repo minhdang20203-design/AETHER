@@ -2,20 +2,23 @@ import { t } from '../i18n';
 import { camera } from '../camera';
 import { tracker, FrameResult } from '../tracker';
 import { componentMedian, FeatureId, FEATURES } from '../ml/features';
+import { MIN_PER_CLASS } from '../ml/knn';
 import {
   state, UNKNOWN, Split, Trial, addTrial, deleteTrial, newSession, classById, className, uid, BUILD, DETECTOR,
-  buildVersion, commitVersion, overlapWarnings, activeModel, setActive, trainCounts, addClass, Effect, saveEval, EvalRecord, predictWith, notify,
+  buildVersion, commitVersion, trainingIssues, modelStale, activeModel, setActive, trainCounts, saveEval, EvalRecord, predictWith, notify,
 } from '../store';
 import { h, icon, toast, announce, drawHand, fitCanvas, stageCover, segmented, glyph } from './dom';
 import { createStage } from './stage';
 import { navBar, topBar, go } from './shell';
+import { managerPanel, gestureDialog, openManager } from './manage';
 
-const GOAL = 5; // lượt mỗi lớp cho lần thử đầu (hiệu chỉnh cần ≥ k+1)
+const GOAL = MIN_PER_CLASS; // lượt tối thiểu mỗi cử chỉ
 type CapState = 'idle' | 'arming' | 'collecting';
 const POSE_KEY: Record<string, string> = { solaris: 'pose_solaris', abyss: 'pose_abyss', glacia: 'pose_glacia', voltaris: 'pose_voltaris' };
 
 // Trạng thái giữ qua các lần vào Lab trong cùng phiên trình duyệt
-const ui = { label: 'solaris', split: 'train' as Split, distance: 'near' as 'near' | 'far', feature: 'F1' as FeatureId, k: 3, distMult: 1 as number | null };
+const ui = { label: 'solaris', split: 'train' as Split, distance: 'near' as 'near' | 'far', feature: 'F3' as FeatureId, k: 3, distMult: 1 as number | null };
+let advancedOpen = false;
 const rejected: Record<string, number> = {};
 
 function shuffle<T>(a: T[]): T[] { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -56,50 +59,59 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
     try { plan = { ...plan, ...JSON.parse(sessionStorage.getItem('aether_test_plan') || '{}') }; } catch { /* mặc định */ }
     startTest(plan.perClass, plan.unknown);
   }
+  if (params.get('manage')) { openManager(params.get('manage')!); if (classById(params.get('manage')!)) ui.label = params.get('manage')!; }
   render();
+  if (params.get('manage')) requestAnimationFrame(() => document.getElementById('manager')?.scrollIntoView({ block: 'start' }));
 
   function currentLabel() { return test ? test.plan[test.i] : ui.label; }
   function currentSplit(): Split { return test ? 'test' : ui.split; }
 
   function render() {
-    panel.replaceChildren(...(test ? [testPanel()] : [coachPanel(), collectPanel(), modelPanel()]));
+    if (ui.label !== UNKNOWN && !classById(ui.label)) ui.label = state.classes[0]?.id ?? UNKNOWN;
+    panel.replaceChildren(...(test ? [testPanel()] : [coachPanel(), collectPanel(), managerPanel((id) => { if (id) { ui.label = id; ui.split = 'train'; } render(); }), advancedPanel()]));
   }
 
   // ───────── hướng dẫn từng bước ─────────
   function coachPanel() {
     const counts = trainCounts();
     const n = (id: string) => counts.get(id) ?? 0;
-    const am = activeModel();
-    // lớp đủ mẫu nhưng chưa nằm trong mô hình đang dùng, hoặc mô hình thiếu lượt mới
-    const trained = am ? am.m.samples.length : 0;
-    const totalReady = [...counts.values()].filter((x) => x >= GOAL).reduce((a, b) => a + b, 0);
-    const twoReady = [...counts.values()].filter((x) => x >= GOAL).length >= 2;
-    const upToDate = !!am && trained >= totalReady;
-    const order = ['solaris', 'abyss'];
-    const next = twoReady ? null : order.find((id) => n(id) < GOAL) ?? null;
-    const step = (i: number, done: boolean, cur: boolean, text: string) => h('li', { class: (done ? 'done' : '') + (cur ? ' cur' : '') }, h('b', null, done ? '✓' : String(i)), text);
-    let action: Node;
-    if (next) {
-      action = ui.label === next && ui.split === 'train'
-        ? h('p', { class: 'coach-tip' }, t('coach_collect', { c: className(next), pose: t(POSE_KEY[next]) }))
-        : h('button', { class: 'btn-primary', onclick: () => { ui.label = next; ui.split = 'train'; render(); } }, t('coach_next', { c: className(next) }));
-    } else if (!upToDate) action = h('button', { class: 'btn-primary', onclick: trainAndGo }, t('coach_train'));
-    else action = h('button', { class: 'btn-primary', onclick: () => go('studio') }, t('coach_studio'));
+    const ready = state.classes.filter((c) => n(c.id) >= GOAL);
+    const partial = state.classes.filter((c) => n(c.id) > 0 && n(c.id) < GOAL);
+    const enough = ready.length >= 2;
+    const stale = modelStale();
+    const cur = classById(ui.label);
+    const curShort = !!cur && ui.split === 'train' && n(cur.id) < GOAL;
+    const next = enough ? null : state.classes.find((c) => n(c.id) < GOAL) ?? null;
+    const step = (i: number, done: boolean, on: boolean, text: string) => h('li', { class: (done ? 'done' : '') + (on ? ' cur' : '') }, h('b', null, done ? '✓' : String(i)), text);
+    const body: (Node | null)[] = [];
+    if (curShort) body.push(h('p', { class: 'coach-tip' }, t('coach_collect', { c: `${cur!.name} ${n(cur!.id)}/${GOAL}`, pose: cur!.builtin ? t(POSE_KEY[cur!.id]) : t('coach_own_pose') })));
+    else if (next) body.push(h('button', { class: 'btn-primary', onclick: () => { ui.label = next.id; ui.split = 'train'; render(); } }, t('coach_next', { c: next.name })));
+    else if (!enough) body.push(h('button', { class: 'btn-primary', onclick: () => gestureDialog(null, (id) => { ui.label = id; ui.split = 'train'; render(); }) }, '+ ' + t('add_gesture')));
+    if (enough && stale) body.push(h('button', { class: curShort ? 'btn-secondary' : 'btn-primary', onclick: trainAndGo }, activeModel() ? t('coach_update') : t('coach_train')));
+    else if (enough) body.push(h('button', { class: curShort ? 'btn-secondary' : 'btn-primary', onclick: () => go('studio') }, t('coach_studio')));
+    if (partial.length) body.push(h('p', { class: 'dim small' }, t('coach_partial', { c: partial.map((c) => `${c.name} ${n(c.id)}/${GOAL}`).join(', ') })));
+    const { pairs, odd } = trainingIssues();
+    for (const p of pairs) body.push(h('p', { class: 'warn small', role: 'alert' }, '⚠ ' + t('pair_warn', { a: className(p.a), b: className(p.b) })));
+    if (!pairs.length && odd.size) body.push(h('p', { class: 'warn small' }, '⚠ ' + t('odd_warn', { n: odd.size })));
+    if (pairs.length || odd.size) body.push(h('button', { class: 'btn-secondary small', onclick: () => {
+      const first = pairs[0] ? [pairs[0].a, pairs[0].b].find((id) => !classById(id)?.builtin) ?? pairs[0].b : state.trials.find((x) => odd.has(x.id))?.label;
+      if (first) openManager(first);
+      render();
+      document.getElementById('manager')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } }, t('manage')));
     return h('section', { class: 'card coach' },
-      h('ol', { class: 'coach-steps' },
-        step(1, n('solaris') >= GOAL, next === 'solaris', `Solaris ${Math.min(n('solaris'), GOAL)}/${GOAL}`),
-        step(2, n('abyss') >= GOAL, next === 'abyss', `Abyss ${Math.min(n('abyss'), GOAL)}/${GOAL}`),
-        step(3, upToDate && twoReady, !next && !upToDate, t('coach_s3')),
-        step(4, false, !next && upToDate, t('coach_s4'))),
-      action);
+      h('ol', { class: 'coach-steps three' },
+        step(1, enough, !enough, `${t('coach_s1')} ${Math.min(ready.length, 2)}/2`),
+        step(2, enough && !stale, enough && stale, t('coach_s3')),
+        step(3, false, enough && !stale, t('coach_s4'))),
+      ...body.filter((x): x is Node => !!x));
   }
   async function trainAndGo() {
     const r = buildVersion({ feature: ui.feature, k: ui.k, distMult: ui.distMult });
-    if (!r.ok) { toast(t(r.reason)); return; }
+    if (!r.ok) { toast(t(r.reason, { n: ui.k })); return; }
     await commitVersion(r.m);
     toast(t('model_saved', { v: r.m.name }));
-    const w = overlapWarnings(r.m);
-    if (w.length) { render(); toast(t('overlap_warn', { a: className(w[0].a), b: className(w[0].b), n: w[0].frac }), 5000); return; }
+    if (trainingIssues().pairs.length) { render(); return; } // ở lại để người dùng thấy cảnh báo trùng
     go('studio');
   }
 
@@ -109,29 +121,36 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
       ...state.classes.map((c) => h('button', {
         class: 'chip class-chip' + (ui.label === c.id ? ' on' : ''), role: 'radio', 'aria-checked': String(ui.label === c.id),
         style: { '--c': c.color }, onclick: () => { ui.label = c.id; render(); },
-      }, glyph(c.effect, 18), c.name)),
+      }, glyph(c.effect, 18), c.name, h('span', { class: 'chip-n mono' + ((trainCounts().get(c.id) ?? 0) >= GOAL ? ' ok' : '') }, String(trainCounts().get(c.id) ?? 0)))),
       h('button', { class: 'chip class-chip' + (ui.label === UNKNOWN ? ' on' : ''), onclick: () => { ui.label = UNKNOWN; if (ui.split === 'train') ui.split = 'validation'; render(); } }, glyph('unknown', 18), t('unknown_pose')),
-      h('button', { class: 'chip add', onclick: openAddDialog }, '+ ' + t('add_gesture')));
+      h('button', { class: 'chip add', onclick: () => gestureDialog(null, (id) => { ui.label = id; ui.split = 'train'; render(); }) }, '+ ' + t('add_gesture')));
     const cls = classById(ui.label);
-    const poseText = ui.label === UNKNOWN ? t('unknown_hint') : cls?.builtin ? t(POSE_KEY[cls.id]) : (cls ? `${cls.name} · ${t('effect_template')}: ${cls.effect}` : '');
-    const counts = countTable();
+    const poseText = ui.label === UNKNOWN ? t('unknown_hint') : cls?.builtin ? t(POSE_KEY[cls.id]) : t('coach_own_pose');
     const rej = Object.entries(rejected).filter(([, n]) => n > 0).map(([k, n]) => `${t(k)} ${n}`).join(' · ');
     return h('section', { class: 'card' },
       h('div', { class: 'label-sm' }, t('choose_class')), chips,
       h('p', { class: 'pose-hint' }, poseText),
+      ui.split !== 'train' ? h('p', { class: 'small' }, `${t('split')}: ${t('split_' + ui.split)}`) : null,
+      h('div', { class: 'row gap8' },
+        h('button', { class: 'btn-primary grow', id: 'collect-btn', onclick: onCollect, disabled: ui.split === 'train' && ui.label === UNKNOWN }, icon('lab', 20), t('collect')),
+        h('button', { class: 'btn-secondary', onclick: undo, disabled: !lastSaved }, t('undo_last'))),
+      rej ? h('p', { class: 'dim small' }, `${t('rejected_trials')}: ${rej}`) : null);
+  }
+
+  // Vai trò, khoảng cách, phiên và tham số mô hình: chỉ cần khi làm thí nghiệm cho báo cáo.
+  function advancedPanel() {
+    const d = h('details', { class: 'card adv', open: advancedOpen || ui.split !== 'train', ontoggle: () => { advancedOpen = d.open; } },
+      h('summary', null, t('advanced')),
       h('div', { class: 'row wrap gap12' },
         h('div', null, h('div', { class: 'label-sm' }, t('split')), segmented([
           { value: 'train', label: t('split_train') }, { value: 'validation', label: t('split_validation') }, { value: 'test', label: t('split_test') },
-        ], ui.split, (v) => { ui.split = v; if (v === 'train' && ui.label === UNKNOWN) { ui.label = 'solaris'; render(); } }, t('split'))),
+        ], ui.split, (v) => { ui.split = v; if (v === 'train' && ui.label === UNKNOWN) ui.label = state.classes[0]?.id ?? UNKNOWN; render(); }, t('split'))),
         h('div', null, h('div', { class: 'label-sm' }, t('distance')), segmented([{ value: 'near', label: t('near') }, { value: 'far', label: t('far') }], ui.distance, (v) => { ui.distance = v; }, t('distance')))),
       h('div', { class: 'row gap8 session-row' },
         h('span', { class: 'mono dim' }, `${t('session')} ${state.settings.currentSession} · ${state.settings.participant}`),
         h('button', { class: 'chip small', onclick: async () => { await newSession(); render(); toast(state.settings.currentSession); } }, t('new_session'))),
-      h('div', { class: 'row gap8' },
-        h('button', { class: 'btn-primary grow', id: 'collect-btn', onclick: onCollect, disabled: ui.split === 'train' && ui.label === UNKNOWN }, icon('lab', 20), t('collect')),
-        h('button', { class: 'btn-secondary', onclick: undo, disabled: !lastSaved }, t('undo_last'))),
-      rej ? h('p', { class: 'dim small' }, `${t('rejected_trials')}: ${rej}`) : null,
-      counts);
+      countTable(), modelPanel()) as HTMLDetailsElement;
+    return d;
   }
 
   function countTable() {
@@ -218,7 +237,8 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
     }
     hint = 'lower_hand';
     announce(t('saved_trial'));
-    toast(t('saved_trial'));
+    const like = test ? undefined : trainingIssues().odd.get(tr.id);
+    toast(like ? t('trial_odd', { a: className(like), b: className(label) }) : t('saved_trial'), like ? 4500 : 2200);
     render();
   }
 
@@ -241,23 +261,21 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
     const kSel = h('select', { class: 'select', 'aria-label': t('k_label'), onchange: (e: Event) => { ui.k = +(e.target as HTMLSelectElement).value; render(); } },
       ...kOpts.map((k) => h('option', { value: String(k), selected: k === ui.k }, `k=${k}`)));
     const dSel = h('select', { class: 'select', 'aria-label': t('dist_mult'), onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; ui.distMult = v === 'off' ? null : +v; } },
-      ...['off', '1', '1.25', '1.5', '2'].map((v) => h('option', { value: v, selected: (ui.distMult == null ? 'off' : String(ui.distMult)) === v }, v === 'off' ? t('off') : '×' + v)));
+      ...['off', '0.75', '1', '1.25', '1.5', '2'].map((v) => h('option', { value: v, selected: (ui.distMult == null ? 'off' : String(ui.distMult)) === v }, v === 'off' ? t('off') : '×' + v)));
     const result = h('div', { class: 'model-result' });
     const update = async () => {
       const r = buildVersion({ feature: ui.feature, k: ui.k, distMult: ui.distMult });
-      if (!r.ok) { toast(t(r.reason)); return; }
+      if (!r.ok) { toast(t(r.reason, { n: ui.k })); return; }
       await commitVersion(r.m);
-      const warns = overlapWarnings(r.m);
       toast(t('model_saved', { v: r.m.name }));
       render();
       const res = panel.querySelector('.model-result');
       res?.replaceChildren(
         h('p', null, `${r.m.name} · ${r.m.feature} · k=${r.m.k} · ${r.m.classes.map((c) => className(c)).join(', ')}`),
         h('p', { class: r.m.calib.status === 'calibrated' ? 'ok' : 'warn' }, `${t('calib_status')}: ${r.m.calib.status === 'calibrated' ? t('calibrated') : t('uncalibrated')}`),
-        h('p', { class: 'badge-inline' }, t('not_tested')),
-        ...warns.map((w) => h('p', { class: 'warn' }, t('overlap_warn', { a: className(w.a), b: className(w.b), n: w.frac }))));
+        h('p', { class: 'badge-inline' }, t('not_tested')));
     };
-    return h('section', { class: 'card' },
+    return h('div', { class: 'adv-model' },
       h('div', { class: 'row space' }, h('strong', null, t('update_model')), h('span', { class: 'mono dim' }, am ? `${t('active')}: ${am.m.name}` : t('none'))),
       h('div', { class: 'row gap8 wrap' }, fSel, kSel, dSel),
       h('p', { class: 'dim small' }, [...counts.entries()].map(([c, n]) => t('trials_of', { c: className(c), n })).join(' · ') || t('first_hint')),
@@ -293,33 +311,6 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
       h('div', { class: 'row gap8' },
         h('button', { class: 'btn-primary grow', onclick: onCollect }, icon('lab', 20), t('collect')),
         h('button', { class: 'btn-secondary', onclick: async () => { tt.rec.finishedAt = Date.now(); await saveEval(tt.rec); const id = tt.rec.modelId; test = null; go('analytics', 'model=' + id); } }, t('finish_early'))));
-  }
-
-  // ───────── cử chỉ cá nhân ─────────
-  function openAddDialog() {
-    const name = h('input', { class: 'input', maxlength: '20', placeholder: t('gesture_name'), 'aria-label': t('gesture_name') }) as HTMLInputElement;
-    let effect: Effect = 'solaris';
-    const color = h('input', { type: 'color', value: '#FFD18A', class: 'color', 'aria-label': t('color') }) as HTMLInputElement;
-    const dlg = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
-      h('div', { class: 'modal-card' },
-        h('h3', null, t('add_gesture')),
-        name,
-        h('div', { class: 'label-sm' }, t('effect_template')),
-        segmented((['solaris', 'abyss', 'glacia', 'voltaris'] as Effect[]).map((e) => ({ value: e, label: e })), effect, (v) => { effect = v; }),
-        h('div', { class: 'row gap8 center-v' }, h('span', { class: 'label-sm' }, t('color')), color),
-        h('div', { class: 'row gap8' },
-          h('button', { class: 'btn-secondary grow', onclick: () => dlg.remove() }, t('cancel')),
-          h('button', { class: 'btn-primary grow', onclick: async () => {
-            const n = name.value.trim();
-            if (!n) { name.focus(); return; }
-            const id = 'custom_' + Date.now().toString(36);
-            await addClass({ id, name: n, effect, color: color.value, builtin: false, createdAt: Date.now() });
-            ui.label = id; ui.split = 'train';
-            dlg.remove();
-            render();
-          } }, t('create')))));
-    document.body.append(dlg);
-    name.focus();
   }
 
   // ───────── vòng vẽ lớp phủ ─────────

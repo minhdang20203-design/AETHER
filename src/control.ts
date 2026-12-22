@@ -43,6 +43,7 @@ export class SpellController {
   cutAt: number | null = null;
   lastInput: number | null = null;
   rejecting = false;
+  private pendingOk = 0;
   events: ControlEvent[] = [];
   /** Nhịp nhận diện thực tế (ms). Máy chậm: không coi khoảng nghỉ bình thường giữa hai kết quả là mất tay. */
   interval = 0;
@@ -82,7 +83,7 @@ export class SpellController {
     }
 
     if (inp.label == null) {
-      this.pending = null;
+      if (!this.p.graceEnabled || !this.pending || t - this.pendingOk > Math.max(200, 1.5 * this.interval)) this.pending = null;
       if (this.active && this.emitting) {
         if (this.p.graceEnabled) {
           this.lossSince = null;
@@ -103,6 +104,7 @@ export class SpellController {
     this.rejectSince = null;
     if (this.pending && this.pending.label === L) this.pending.count++;
     else this.pending = { label: L, since: t, count: 1 };
+    this.pendingOk = t;
     if (t - this.pending.since >= this.p.holdMs && this.pending.count >= this.p.minPreds) {
       if (this.active && this.emitting) this.emit({ type: 'switch', from: this.active, to: L, t });
       else this.emit({ type: 'activate', label: L, t });

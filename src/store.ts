@@ -1,7 +1,7 @@
 // AETHER · trạng thái ứng dụng, lượt mẫu, phiên bản mô hình, lần đánh giá.
 import * as DB from './db';
 import { computeFeature, FeatureId } from './ml/features';
-import { calibrate, baseThreshold, minVotesFor, predict, Sample, Prediction, looConfusion } from './ml/knn';
+import { calibrate, minVotesFor, predict, Sample, Prediction, similarPairs, suspicious, MIN_PER_CLASS } from './ml/knn';
 import { computeMetrics, UNKNOWN } from './ml/metrics';
 import { Lang } from './i18n';
 
@@ -24,6 +24,8 @@ export interface ModelVersion {
   distMult: number | null; // null = tắt ngưỡng khoảng cách
   calib: { status: 'calibrated' | 'insufficient'; p95: number | null; floor?: number; n: number; why?: string };
   maxDist: number | null;
+  limits?: Record<string, number> | null; // ngưỡng riêng từng lớp, đã nhân hệ số
+  names?: Record<string, string>; // tên lớp lúc tạo, để đọc lại khi cử chỉ đã bị xóa
   samples: { id: string; label: string; raw: number[] }[]; // ảnh chụp bất biến của tập học
   detector: string; build: string;
 }
@@ -38,7 +40,7 @@ export interface PerfLog { id: string; at: number; quality: Quality; delegate: s
 
 export interface Settings {
   lang: Lang; quality: Quality; reduceMotion: boolean; grace: boolean; detectTwo: boolean; debug: boolean;
-  participant: string; forceCPU: boolean; delegateChoice: 'GPU' | 'CPU' | null; facing: 'user' | 'environment'; activeModelId: string | null; sessionCounter: number; currentSession: string;
+  participant: string; forceCPU: boolean; delegateChoice: 'GPU' | 'CPU' | null; facing: 'user' | 'environment'; hidden: string[]; rev: number; activeModelId: string | null; sessionCounter: number; currentSession: string;
 }
 
 export const BUILTIN: ClassDef[] = [
@@ -56,8 +58,8 @@ const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers
 
 export const state = {
   settings: {
-    lang: 'zh-Hant-TW', quality: 'balanced', reduceMotion: prefersReduced, grace: false, detectTwo: true, debug: false,
-    participant: 'P01', forceCPU: false, delegateChoice: null, facing: 'user', activeModelId: null, sessionCounter: 1, currentSession: '',
+    lang: 'zh-Hant-TW', quality: 'balanced', reduceMotion: prefersReduced, grace: true, detectTwo: true, debug: false,
+    participant: 'P01', forceCPU: false, delegateChoice: null, facing: 'user', hidden: [], rev: 2, activeModelId: null, sessionCounter: 1, currentSession: '',
   } as Settings,
   classes: [...BUILTIN] as ClassDef[],
   trials: [] as Trial[],
@@ -90,10 +92,13 @@ export async function loadAll() {
   if (DB.memoryOnly) state.saveError = true;
   const metas = await DB.getAll<{ id: string; value: any }>('meta');
   const s = metas.find((m) => m.id === 'settings');
-  if (s) Object.assign(state.settings, s.value);
+  if (s) {
+    Object.assign(state.settings, s.value);
+    if (!s.value.rev) { state.settings.rev = 2; state.settings.grace = true; } // bản cũ tắt mặc định, làm phép chập chờn
+  }
   if (!state.settings.currentSession) state.settings.currentSession = sessionName(state.settings.sessionCounter);
   const cls = await DB.getAll<ClassDef>('classes');
-  state.classes = [...BUILTIN, ...cls.filter((c) => !c.builtin).sort((a, b) => a.createdAt - b.createdAt)];
+  state.classes = [...BUILTIN.filter((c) => !state.settings.hidden.includes(c.id)), ...cls.filter((c) => !c.builtin).sort((a, b) => a.createdAt - b.createdAt)];
   state.trials = (await DB.getAll<Trial>('trials')).sort((a, b) => a.createdAt - b.createdAt);
   state.models = (await DB.getAll<ModelVersion>('models')).sort((a, b) => a.createdAt - b.createdAt);
   state.evals = (await DB.getAll<EvalRecord>('evals')).sort((a, b) => a.createdAt - b.createdAt);
@@ -122,27 +127,60 @@ export async function deleteTrial(id: string) {
 }
 
 export async function addClass(c: ClassDef) { state.classes.push(c); await save('classes', c); notify(); }
-export async function deleteClass(id: string) {
-  const deps = state.models.filter((m) => m.classes.includes(id));
-  for (const m of deps) { await DB.del('models', m.id).catch(() => {}); }
-  state.models = state.models.filter((m) => !m.classes.includes(id));
-  for (const tr of state.trials.filter((t) => t.label === id)) await DB.del('trials', tr.id).catch(() => {});
-  state.trials = state.trials.filter((t) => t.label !== id);
-  state.classes = state.classes.filter((c) => c.id !== id);
-  await DB.del('classes', id).catch(() => {});
-  if (state.settings.activeModelId && !state.models.find((m) => m.id === state.settings.activeModelId)) {
-    state.settings.activeModelId = state.models.at(-1)?.id ?? null;
-    await saveSettings();
+export async function updateClass(id: string, patch: Partial<Pick<ClassDef, 'name' | 'effect' | 'color'>>) {
+  const c = classById(id);
+  if (!c || c.builtin) return;
+  Object.assign(c, patch);
+  await save('classes', c);
+  notify();
+}
+
+export async function deleteTrialsOf(label: string) {
+  for (const tr of state.trials.filter((t) => t.label === label)) await DB.del('trials', tr.id).catch(() => { state.saveError = true; });
+  state.trials = state.trials.filter((t) => t.label !== label);
+  notify();
+}
+
+/** Xóa cử chỉ và mọi lượt mẫu của nó. withModels = xóa luôn các phiên bản mô hình từng dùng cử chỉ này. */
+export async function deleteClass(id: string, withModels: boolean) {
+  for (const m of state.models.filter((x) => x.classes.includes(id))) {
+    if (withModels) {
+      await DB.del('models', m.id).catch(() => {});
+      for (const e of state.evals.filter((x) => x.modelId === m.id)) await DB.del('evals', e.id).catch(() => {});
+    } else if (!m.names?.[id]) { m.names = { ...m.names, [id]: className(id) }; await save('models', m); }
   }
+  if (withModels) {
+    const gone = new Set(state.models.filter((m) => m.classes.includes(id)).map((m) => m.id));
+    state.models = state.models.filter((m) => !gone.has(m.id));
+    state.evals = state.evals.filter((e) => !gone.has(e.modelId));
+  }
+  await deleteTrialsOf(id);
+  if (BUILTIN.some((c) => c.id === id)) state.settings.hidden = [...new Set([...state.settings.hidden, id])];
+  else await DB.del('classes', id).catch(() => {});
+  state.classes = state.classes.filter((c) => c.id !== id);
+  // Không để mô hình đang dùng còn nhận ra cử chỉ đã xóa.
+  const act = state.models.find((m) => m.id === state.settings.activeModelId);
+  if (!act || act.classes.includes(id)) {
+    const r = buildVersion({ feature: 'F3', k: MIN_PER_CLASS, distMult: 1, parent: null });
+    if (r.ok) { await commitVersion(r.m); return; }
+    state.settings.activeModelId = null;
+  }
+  await saveSettings();
   rebuildActive();
   notify();
+}
+
+export async function restoreBuiltins() {
+  state.classes = [...BUILTIN, ...state.classes.filter((c) => !c.builtin)];
+  state.settings.hidden = [];
+  await saveSettings();
 }
 
 export function classById(id: string): ClassDef | undefined { return state.classes.find((c) => c.id === id); }
 export function className(id: string, short = false): string {
   if (id === UNKNOWN) return '∅';
   const c = classById(id);
-  if (!c) return id;
+  if (!c) return state.models.find((m) => m.names?.[id])?.names![id] ?? BUILTIN.find((b) => b.id === id)?.name ?? id;
   return short ? c.name.slice(0, 3) : c.name;
 }
 
@@ -169,7 +207,7 @@ export function rebuildActive() {
 export function predictWith(cm: CompiledModel, raw: number[]): Prediction | null {
   const q = computeFeature(raw, cm.m.feature);
   if (!q) return null;
-  return predict(cm.samples, q, cm.m.k, cm.m.minVotes, cm.m.maxDist);
+  return predict(cm.samples, q, cm.m.k, cm.m.minVotes, cm.m.limits ?? cm.m.maxDist);
 }
 
 export function trainCounts(): Map<string, number> {
@@ -178,14 +216,17 @@ export function trainCounts(): Map<string, number> {
   return m;
 }
 
+/** Trần ngưỡng cho F3 (đơn vị đặc trưng), chọn trên dữ liệu mốc tay công khai. */
+export const F3_CAP = 1.5;
+
 export function buildVersion(opts: { feature: FeatureId; k: number; distMult: number | null; classes?: string[]; voteRatio?: number; parent?: string | null; trials?: Trial[] }): { ok: true; m: ModelVersion } | { ok: false; reason: string; n?: number } {
   const pool = (opts.trials ?? state.trials).filter((t) => t.split === 'train' && t.label !== UNKNOWN && classById(t.label));
   const counts = new Map<string, number>();
   for (const t of pool) counts.set(t.label, (counts.get(t.label) ?? 0) + 1);
   const classes = (opts.classes ?? [...counts.keys()]).filter((c) => (counts.get(c) ?? 0) >= opts.k);
-  if (classes.length < 2) return { ok: false, reason: 'need_classes' };
+  if (classes.length < 2) return { ok: false, reason: counts.size < 2 ? 'need_classes' : 'need_more' };
   const used = pool.filter((t) => classes.includes(t.label));
-  const voteRatio = opts.voteRatio ?? 0.7;
+  const voteRatio = opts.voteRatio ?? 0.6; // k=3 cần 2 phiếu, k=5 cần 3
   const m: ModelVersion = {
     id: uid('m'), name: `v${state.models.length + 1}`, createdAt: Date.now(), parent: opts.parent ?? state.settings.activeModelId,
     classes: state.classes.filter((c) => classes.includes(c.id)).map((c) => c.id),
@@ -194,9 +235,11 @@ export function buildVersion(opts: { feature: FeatureId; k: number; distMult: nu
     samples: used.map((t) => ({ id: t.id, label: t.label, raw: t.raw })), detector: DETECTOR, build: BUILD,
   };
   const cm = compile(m);
-  const c = calibrate(cm.samples, m.k);
+  const c = calibrate(cm.samples, m.k, m.feature === 'F3' ? F3_CAP : Infinity);
+  m.names = Object.fromEntries(m.classes.map((id) => [id, className(id)]));
   m.calib = c;
-  m.maxDist = c.status === 'calibrated' && m.distMult != null ? baseThreshold(c) * m.distMult : null;
+  m.limits = c.status === 'calibrated' && m.distMult != null ? Object.fromEntries(Object.entries(c.limits).map(([id, v]) => [id, v * (m.distMult as number)])) : null;
+  m.maxDist = m.limits ? Math.max(...Object.values(m.limits)) : null;
   return { ok: true, m };
 }
 
@@ -215,17 +258,29 @@ export async function setActive(id: string) {
   await saveSettings();
 }
 
-export function overlapWarnings(m: ModelVersion): { a: string; b: string; frac: string }[] {
-  const cm = compile(m);
-  const conf = looConfusion(cm.samples, m.k);
-  const out: { a: string; b: string; frac: string }[] = [];
-  for (const [label, row] of conf) {
-    const total = [...row.values()].reduce((a, b) => a + b, 0);
-    for (const [pred, n] of row) {
-      if (pred !== label && pred !== '—' && n / total >= 0.25) out.push({ a: label, b: pred, frac: `${n}/${total}` });
-    }
+function trainSamples(): Sample[] {
+  const out: Sample[] = [];
+  for (const t of state.trials) {
+    if (t.split !== 'train' || t.label === UNKNOWN || !classById(t.label)) continue;
+    const v = computeFeature(t.raw, 'F3');
+    if (v) out.push({ id: t.id, label: t.label, vec: v });
   }
   return out;
+}
+/** Cặp cử chỉ quá giống nhau và các lượt đáng ngờ trong tập học hiện tại. */
+export function trainingIssues() {
+  const S = trainSamples();
+  const n = trainCounts();
+  return { pairs: similarPairs(S.filter((x) => (n.get(x.label) ?? 0) >= 2), 3), odd: suspicious(S, 3) };
+}
+
+/** Mô hình đang dùng có khớp với tập học hiện tại không. */
+export function modelStale(): boolean {
+  if (!active) return true;
+  if (!active.m.limits && active.m.distMult != null) return true; // tạo bằng cách học cũ
+  const n = trainCounts();
+  const want = new Set(state.trials.filter((t) => t.split === 'train' && t.label !== UNKNOWN && classById(t.label) && (n.get(t.label) ?? 0) >= active!.m.k).map((t) => t.id));
+  return want.size !== active.m.samples.length || active.m.samples.some((x) => !want.has(x.id));
 }
 
 // ───────── đánh giá ─────────
@@ -261,6 +316,7 @@ export async function deleteAll() {
   state.trials = []; state.models = []; state.evals = []; state.perf = [];
   state.classes = [...BUILTIN];
   state.settings.activeModelId = null;
+  state.settings.hidden = [];
   await saveSettings();
   rebuildActive();
   notify();

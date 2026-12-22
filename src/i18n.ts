@@ -57,6 +57,11 @@ const zh: Dict = {
   first_hint: '先在 AI 實驗室為每個手勢收集樣本，再按「更新模型」。',
   offline_note: '首次開啟需要網路下載手部模型。', calib_status: '校正狀態', calibrated: '已校正',
   delete: '刪除', deps_warn: '將一併刪除依賴此類別的 {n} 個模型版本。', trials_of: '{c}：{n} 筆',
+  manage: '管理手勢與樣本', manage_short: '管理', manage_tip: '點一個手勢可查看每筆樣本的圖示，刪除不好的樣本，或刪除整個手勢。', edit_gesture: '編輯手勢', delete_gesture: '刪除手勢', save: '儲存', deleted: '已刪除', no_samples: '還沒有樣本。',
+  delete_gesture_q: '刪除「{c}」？', delete_gesture_body: '會一併刪除 {n} 筆樣本，無法復原。', delete_models_too: '同時刪除用過此手勢的 {n} 個模型版本與測試結果', restore_tip: '內建法術之後可以再加回來（樣本需重新收集）。', restore_builtin: '加回 {c}',
+  clear_samples: '清空樣本', clear_samples_q: '清空「{c}」的樣本？', clear_samples_body: '會刪除 {n} 筆樣本，手勢本身會保留。', odd_tip: '標示 ⚠ 的樣本更像另一個手勢，建議刪除後重新收集。', odd_warn: '有 {n} 筆樣本更像另一個手勢，建議刪除重收。',
+  pair_warn: '「{a}」和「{b}」太像，AI 無法分辨。請刪除其中一個，或換一個不同的手勢。', trial_odd: '這一筆更像「{a}」而不是「{b}」。可按「刪除上一筆」重來。', name_empty: '請輸入名稱', name_dup: '已有同名手勢', add_tip: '請選一個和現有手勢明顯不同的靜態手勢。',
+  advanced: '進階選項（實驗用）', coach_s1: '收集手勢', coach_own_pose: '做出你自己設計的手勢', coach_update: '更新模型並施法', coach_partial: '尚未足夠，暫不使用：{c}', stale: '樣本已變更，或模型是舊版',
   participant: '受試者代碼', force_cpu: '強制使用 CPU 辨識（重新載入後生效）', hand: '手', none_short: '—',
 };
 
@@ -113,6 +118,11 @@ const vi: Dict = {
   first_hint: 'Vào Phòng AI thu mẫu cho từng cử chỉ, rồi bấm “Cập nhật mô hình”.',
   offline_note: 'Lần mở đầu cần mạng để tải mô hình bàn tay.', calib_status: 'Hiệu chỉnh', calibrated: 'Đã hiệu chỉnh',
   delete: 'Xóa', deps_warn: 'Sẽ xóa kèm {n} phiên bản mô hình dùng lớp này.', trials_of: '{c}: {n} lượt',
+  manage: 'Quản lý cử chỉ và mẫu', manage_short: 'Quản lý', manage_tip: 'Chạm vào một cử chỉ để xem hình từng lượt mẫu, xóa lượt hỏng hoặc xóa cả cử chỉ.', edit_gesture: 'Sửa', delete_gesture: 'Xóa cử chỉ', save: 'Lưu', deleted: 'Đã xóa', no_samples: 'Chưa có mẫu nào.',
+  delete_gesture_q: 'Xóa “{c}”?', delete_gesture_body: 'Sẽ xóa cả {n} lượt mẫu của cử chỉ này. Không thể hoàn tác.', delete_models_too: 'Xóa luôn {n} phiên bản mô hình từng dùng cử chỉ này và kết quả kiểm thử của chúng', restore_tip: 'Phép gốc có thể thêm lại sau, nhưng phải thu mẫu lại.', restore_builtin: 'Thêm lại {c}',
+  clear_samples: 'Xóa hết mẫu', clear_samples_q: 'Xóa hết mẫu của “{c}”?', clear_samples_body: 'Sẽ xóa {n} lượt mẫu, cử chỉ vẫn được giữ lại.', odd_tip: 'Lượt có dấu ⚠ giống một cử chỉ khác hơn. Nên xóa rồi thu lại.', odd_warn: 'Có {n} lượt mẫu giống một cử chỉ khác hơn. Nên xóa rồi thu lại.',
+  pair_warn: '“{a}” và “{b}” quá giống nhau, AI không phân biệt được. Hãy xóa một trong hai hoặc đổi sang tư thế khác.', trial_odd: 'Lượt này giống “{a}” hơn “{b}”. Bấm “Bỏ lượt gần nhất” để thu lại.', name_empty: 'Hãy nhập tên', name_dup: 'Đã có cử chỉ trùng tên', add_tip: 'Chọn một tư thế tĩnh khác hẳn các cử chỉ đang có.',
+  advanced: 'Tùy chọn nâng cao (cho thí nghiệm)', coach_s1: 'Thu cử chỉ', coach_own_pose: 'Làm tư thế bạn tự chọn', coach_update: 'Cập nhật mô hình và thi triển', coach_partial: 'Chưa đủ mẫu nên chưa dùng: {c}', stale: 'Mẫu đã thay đổi hoặc mô hình là bản cũ',
   participant: 'Mã người thử', force_cpu: 'Ép nhận diện bằng CPU (có hiệu lực sau khi tải lại)', hand: 'Tay', none_short: '—',
 };
 
@@ -169,6 +179,11 @@ const en: Dict = {
   first_hint: 'Collect samples for each gesture in the AI Lab, then tap “Update model”.',
   offline_note: 'First launch needs network to download the hand model.', calib_status: 'Calibration', calibrated: 'Calibrated',
   delete: 'Delete', deps_warn: 'Also deletes {n} model versions that use this class.', trials_of: '{c}: {n} trials',
+  manage: 'Manage gestures and samples', manage_short: 'Manage', manage_tip: 'Tap a gesture to see a drawing of each sample, delete bad ones, or delete the whole gesture.', edit_gesture: 'Edit', delete_gesture: 'Delete gesture', save: 'Save', deleted: 'Deleted', no_samples: 'No samples yet.',
+  delete_gesture_q: 'Delete “{c}”?', delete_gesture_body: 'This also deletes its {n} samples and cannot be undone.', delete_models_too: 'Also delete the {n} model versions that used this gesture, with their test results', restore_tip: 'You can add a built-in spell back later, but its samples must be collected again.', restore_builtin: 'Add back {c}',
+  clear_samples: 'Clear samples', clear_samples_q: 'Clear the samples of “{c}”?', clear_samples_body: 'This deletes {n} samples. The gesture itself stays.', odd_tip: 'Samples marked ⚠ look more like another gesture. Delete and collect them again.', odd_warn: '{n} samples look more like another gesture. Delete and collect them again.',
+  pair_warn: '“{a}” and “{b}” are too similar for the AI to tell apart. Delete one or use a different pose.', trial_odd: 'This sample looks more like “{a}” than “{b}”. Tap “Undo last” to redo it.', name_empty: 'Enter a name', name_dup: 'That name is already used', add_tip: 'Pick a static pose that is clearly different from your other gestures.',
+  advanced: 'Advanced (for experiments)', coach_s1: 'Collect gestures', coach_own_pose: 'Make the pose you chose', coach_update: 'Update the model and cast', coach_partial: 'Not enough samples yet, so not used: {c}', stale: 'Samples changed, or this is an old model',
   participant: 'Participant code', force_cpu: 'Force CPU detection (after reload)', hand: 'Hand', none_short: '—',
 };
 

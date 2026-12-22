@@ -40,9 +40,9 @@ export function nearest(samples: Sample[], q: number[], k: number, excludeId?: s
   return all.slice(0, Math.min(k, all.length));
 }
 
-export function predict(samples: Sample[], q: number[], k: number, minVotes: number, maxDist: number | null, excludeId?: string): Prediction {
+export function predict(samples: Sample[], q: number[], k: number, minVotes: number, limit: number | Record<string, number> | null, excludeId?: string): Prediction {
   const nb = nearest(samples, q, k, excludeId);
-  const base = { k, minVotes, neighbors: nb, maxDist };
+  const base = { k, minVotes, neighbors: nb, maxDist: typeof limit === 'number' ? limit : null };
   if (nb.length === 0) {
     return { ...base, status: 'rejected', label: null, top: null, votes: 0, voteTable: [], meanDist: null, reason: 'empty' };
   }
@@ -52,7 +52,8 @@ export function predict(samples: Sample[], q: number[], k: number, minVotes: num
   const [top, votes] = table[0];
   const own = nb.filter((n) => n.label === top);
   const meanDist = own.reduce((s, n) => s + n.dist, 0) / own.length;
-  const r = { ...base, top, votes, voteTable: table, meanDist };
+  const maxDist = limit == null ? null : typeof limit === 'number' ? limit : limit[top] ?? null;
+  const r = { ...base, maxDist, top, votes, voteTable: table, meanDist };
   if (table.length > 1 && table[1][1] === votes) return { ...r, status: 'rejected', label: null, reason: 'tie' };
   if (votes < minVotes) return { ...r, status: 'rejected', label: null, reason: 'votes' };
   if (maxDist != null && meanDist > maxDist) return { ...r, status: 'rejected', label: null, reason: 'distance' };
@@ -61,60 +62,79 @@ export function predict(samples: Sample[], q: number[], k: number, minVotes: num
 
 export interface Calibration {
   status: 'calibrated' | 'insufficient';
-  p95: number | null;
-  floor?: number; // mức sàn = FLOOR_RATIO × khoảng cách trung vị tới lớp khác gần nhất
-  n: number; // số dự đoán bỏ-một-lượt có nhãn đứng đầu đúng
-  why?: 'perClass' | 'fewCorrect' | 'degenerate';
+  limits: Record<string, number>; // ngưỡng khoảng cách riêng cho từng lớp, trước hệ số nhân
+  p95: number | null; // độ phân tán lớn nhất trong cùng lớp, để hiển thị
+  floor?: number; // khoảng cách trung vị tới lớp khác gần nhất, để hiển thị
+  n: number;
+  why?: 'perClass' | 'degenerate';
+}
+
+export const OWN_RATIO = 1.5; // cho phép tư thế trực tiếp lệch hơn mẫu
+export const GAP_RATIO = 0.7; // nhưng luôn gần lớp mình hơn hẳn lớp khác
+export const MIN_PER_CLASS = 3;
+
+const med = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
+
+/** Khoảng cách trung bình tới các lượt khác cùng lớp, và tới lượt gần nhất của lớp khác. */
+function spread(samples: Sample[], k: number) {
+  return samples.map((a) => {
+    const own: number[] = [];
+    let gap = Infinity;
+    for (const b of samples) {
+      if (b === a) continue;
+      const d = dist(a.vec, b.vec);
+      if (b.label === a.label) own.push(d); else gap = Math.min(gap, d);
+    }
+    own.sort((x, y) => x - y);
+    const near = own.slice(0, k);
+    return { label: a.label, own: near.length ? near.reduce((x, y) => x + y, 0) / near.length : 0, gap };
+  });
 }
 
 /**
- * Khi các lượt học quá giống nhau, p95 nhỏ hơn cả độ rung của tay lúc chạy trực tiếp và tư thế đúng cũng bị từ chối.
- * Mức sàn gắn với khoảng cách giữa các lớp nên không phụ thuộc đơn vị của đặc trưng.
+ * Ngưỡng từ chối riêng cho từng lớp: lớn hơn giữa 1,5 × độ phân tán của lớp (bỏ-một-lượt)
+ * và 0,7 × khoảng cách tới lớp khác gần nhất; cap chặn trên khi có ít lớp nên khoảng cách giữa các lớp quá rộng.
  */
-export const FLOOR_RATIO = 0.2;
-export function classGapFloor(samples: Sample[]): number {
-  const gaps: number[] = [];
-  for (const a of samples) {
-    let m = Infinity;
-    for (const b of samples) if (b.label !== a.label) m = Math.min(m, dist(a.vec, b.vec));
-    if (Number.isFinite(m)) gaps.push(m);
+export function calibrate(samples: Sample[], k: number, cap = Infinity): Calibration {
+  const none: Calibration = { status: 'insufficient', limits: {}, p95: null, n: 0 };
+  const labels = [...new Set(samples.map((s) => s.label))];
+  const sp = spread(samples, k);
+  const limits: Record<string, number> = {};
+  for (const c of labels) {
+    const mine = sp.filter((x) => x.label === c);
+    if (mine.length < MIN_PER_CLASS) return { ...none, why: 'perClass' };
+    const own = Math.max(...mine.map((x) => x.own));
+    const gap = med(mine.map((x) => x.gap).filter(Number.isFinite));
+    limits[c] = Math.min(cap, Math.max(OWN_RATIO * own, GAP_RATIO * gap));
+    if (!(limits[c] > 1e-9)) return { ...none, why: 'degenerate' };
   }
-  if (!gaps.length) return 0;
-  gaps.sort((x, y) => x - y);
-  return FLOOR_RATIO * gaps[gaps.length >> 1];
+  return { status: 'calibrated', limits, p95: Math.max(...sp.map((x) => x.own)), floor: med(sp.map((x) => x.gap).filter(Number.isFinite)), n: samples.length };
 }
 
-/** Ngưỡng khoảng cách thực dùng, trước hệ số nhân. */
-export function baseThreshold(c: Calibration): number { return Math.max(c.p95 ?? 0, c.floor ?? 0); }
-
-/** Ngưỡng khoảng cách = phân vị 95 (nearest-rank) của meanDist trên các dự đoán bỏ-một-lượt có nhãn đầu đúng. */
-export function calibrate(samples: Sample[], k: number): Calibration {
-  const per = new Map<string, number>();
-  for (const s of samples) per.set(s.label, (per.get(s.label) ?? 0) + 1);
-  // Mỗi lớp cần ≥ k+1 lượt để khi bỏ một lượt vẫn còn đủ k láng giềng cùng lớp.
-  for (const c of per.values()) if (c < k + 1) return { status: 'insufficient', p95: null, n: 0, why: 'perClass' };
-  const ds: number[] = [];
+/** Cặp cử chỉ quá giống nhau: lượt của lớp này nằm gần lớp kia ngang với gần chính lớp mình. */
+export function similarPairs(samples: Sample[], k: number): { a: string; b: string; n: number; total: number }[] {
+  const hit = new Map<string, number>(), total = new Map<string, number>();
   for (const s of samples) {
-    const p = predict(samples, s.vec, k, 1, null, s.id);
-    if (p.top === s.label && p.reason !== 'tie' && p.meanDist != null) ds.push(p.meanDist);
+    total.set(s.label, (total.get(s.label) ?? 0) + 1);
+    const by = new Map<string, number[]>();
+    for (const o of samples) if (o !== s) by.set(o.label, [...(by.get(o.label) ?? []), dist(s.vec, o.vec)]);
+    const avg = (xs?: number[]) => { if (!xs?.length) return Infinity; const v = xs.sort((x, y) => x - y).slice(0, k); return v.reduce((x, y) => x + y, 0) / v.length; };
+    const own = avg(by.get(s.label));
+    if (!Number.isFinite(own)) continue;
+    for (const [lbl, ds] of by) if (lbl !== s.label && avg(ds) <= own * 1.15) { const key = [s.label, lbl].sort().join('\u0000'); hit.set(key, (hit.get(key) ?? 0) + 1); }
   }
-  if (ds.length < Math.max(6, 2 * per.size)) return { status: 'insufficient', p95: null, n: ds.length, why: 'fewCorrect' };
-  ds.sort((a, b) => a - b);
-  const p95 = ds[Math.max(0, Math.ceil(0.95 * ds.length) - 1)];
-  const floor = classGapFloor(samples);
-  if (!(Math.max(p95, floor) > 1e-9)) return { status: 'insufficient', p95: null, n: ds.length, why: 'degenerate' };
-  return { status: 'calibrated', p95, floor, n: ds.length };
+  const out: { a: string; b: string; n: number; total: number }[] = [];
+  for (const [key, n] of hit) { const [a, b] = key.split('\u0000'); const tot = total.get(a)! + total.get(b)!; if (n / tot >= 0.3) out.push({ a, b, n, total: tot }); }
+  return out;
 }
 
-/** Dự đoán chéo bỏ-một-lượt: dùng để cảnh báo lớp mới quá gần lớp cũ. */
-export function looConfusion(samples: Sample[], k: number): Map<string, Map<string, number>> {
-  const m = new Map<string, Map<string, number>>();
+/** Các lượt đáng ngờ: nằm gần một lớp khác hơn lớp của chính nó. */
+export function suspicious(samples: Sample[], k: number): Map<string, string> {
+  const out = new Map<string, string>();
   for (const s of samples) {
-    const p = predict(samples, s.vec, k, 1, null, s.id);
-    const row = m.get(s.label) ?? new Map<string, number>();
-    const key = p.top ?? '—';
-    row.set(key, (row.get(key) ?? 0) + 1);
-    m.set(s.label, row);
+    if (samples.filter((o) => o.label === s.label).length < 2) continue;
+    const p = predict(samples, s.vec, Math.min(k, samples.filter((o) => o.label === s.label).length - 1), 1, null, s.id);
+    if (p.top && p.top !== s.label && p.reason !== 'tie') out.set(s.id, p.top);
   }
-  return m;
+  return out;
 }

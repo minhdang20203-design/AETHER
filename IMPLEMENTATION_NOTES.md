@@ -19,5 +19,10 @@
 | D13 | Ngưỡng = p95 bỏ-một-lượt | Thêm mức sàn 20% khoảng cách trung vị tới lớp khác gần nhất | Các lượt quá giống nhau cho p95 nhỏ hơn độ rung của tay, tư thế đúng 3/3 phiếu vẫn bị từ chối |
 | D14 | Nhận diện trên luồng chính, dò hai tay | Chạy trong worker, ảnh vào tối đa 640 px, mặc định dò một tay | Máy Android thật (22/12, 21:12): CPU, 4 Hz, 168 ms mỗi khung, hình giật. Đo trên máy thử: 81–92 ms → 32 ms. Đổi lại: cảnh báo hai tay chỉ bật khi máy đủ nhanh |
 | D15 | — | Thẻ hướng dẫn 4 bước trong Lab | Người dùng thu mẫu xong không biết bước tiếp theo |
+| D16 | F1, ngưỡng chung, k = 3 cần 3/3 phiếu | Đặc trưng F3, ngưỡng riêng từng lớp (trần 1,5), k = 3 cần 2/3 phiếu | Người dùng báo càng thêm cử chỉ càng không nhận ra (22/12, 22:51). Đo ngoại tuyến với mốc tay công khai (kinivi/hand-gesture-recognition-mediapipe, Apache-2.0; vài lớp ghép ngón từ khung thật), 3 lượt/lớp: 4 lớp đúng 9% → 72–75%, 8 lớp 9% → 61–64%. Tham số được chọn trên chính bộ này nên **không** phải độ chính xác của app |
+| D17 | ≥ 3–5 lượt/lớp | 3 lượt/lớp, hiệu chỉnh bằng bỏ-một-lượt trong lớp | Yêu cầu của chủ dự án |
+| D18 | Chỉ xóa lượt gần nhất | Quản lý từng lượt (vẽ lại từ mốc), xóa mẫu, thêm/sửa/xóa cử chỉ, cảnh báo cử chỉ trùng | Yêu cầu của chủ dự án |
+
+Giới hạn đã biết: tư thế chỉ khác ngón cái (giơ ngón cái so với nắm tay, bốn ngón so với xòe tay) lọt qua bộ từ chối khoảng 70–80% trong phép đo ngoại tuyến trên.
 
 Chưa làm (cắt theo thứ tự R0): 雙視圖, Portal, Supernova, ANN, PCA, âm thanh, ngoại tuyến, biến dạng nền của Abyss.

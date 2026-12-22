@@ -3,11 +3,12 @@ import { FEATURES, FeatureId } from '../ml/features';
 import { REJECT } from '../ml/metrics';
 import {
   state, UNKNOWN, className, activeModel, setActive, evalsFor, evalMetrics, offlineExperiment, exportJSON, importJSON, exportTrialsCSV,
-  exportEvalCSV, saveSettings, deleteAll, deleteClass, BUILD, Quality, Split, ModelVersion,
+  exportEvalCSV, saveSettings, deleteAll, BUILD, Quality, Split, ModelVersion,
 } from '../store';
 import { tracker } from '../tracker';
 import { h, icon, toast, download, fmtPct, fmtNum, glyph, segmented } from './dom';
 import { navBar, topBar, go } from './shell';
+import { deleteGestureDialog, gestureDialog } from './manage';
 
 const SPELL_KEY: Record<string, string> = { solaris: 'spell_solaris', abyss: 'spell_abyss', glacia: 'spell_glacia', voltaris: 'spell_voltaris' };
 const POSE_KEY: Record<string, string> = { solaris: 'pose_solaris', abyss: 'pose_abyss', glacia: 'pose_glacia', voltaris: 'pose_voltaris' };
@@ -15,6 +16,7 @@ const POSE_KEY: Record<string, string> = { solaris: 'pose_solaris', abyss: 'pose
 // ───────── 魔法圖鑑 ─────────
 export function mountGrimoire(root: HTMLElement) {
   const am = activeModel();
+  const rerender = () => window.dispatchEvent(new Event('aether:rerender'));
   const n = (id: string) => state.trials.filter((x) => x.label === id && x.split === 'train').length;
   const cards = state.classes.map((c) => h('article', { class: 'spell-card', style: { '--c': c.color } },
     h('div', { class: 'spell-sigil' }, glyph(c.effect, 34)),
@@ -24,13 +26,10 @@ export function mountGrimoire(root: HTMLElement) {
       h('p', { class: 'mono small' }, t('samples_n', { n: n(c.id) }) + (am ? (am.m.classes.includes(c.id) ? ` · ${am.m.name}` : ` · ${t('not_tested')}`) : '')),
       h('div', { class: 'row gap8' },
         h('button', { class: 'btn-secondary small', onclick: () => go(am && am.m.classes.includes(c.id) ? 'studio' : 'lab') }, t('try_spell')),
-        !c.builtin ? h('button', { class: 'btn-ghost small', onclick: async () => {
-          const deps = state.models.filter((m) => m.classes.includes(c.id)).length;
-          if (!confirm(`${t('delete')} “${c.name}”? ${deps ? t('deps_warn', { n: deps }) : ''}`)) return;
-          await deleteClass(c.id); window.dispatchEvent(new Event('aether:rerender'));
-        } }, t('delete')) : null))));
+        h('button', { class: 'btn-secondary small', onclick: () => go('lab', 'manage=' + encodeURIComponent(c.id)) }, t('manage_short')),
+        h('button', { class: 'btn-ghost small', onclick: () => deleteGestureDialog(c, rerender) }, t('delete'))))));
   root.append(h('div', { class: 'screen' }, topBar(t('nav_grimoire')),
-    h('main', { class: 'page' }, ...cards, h('button', { class: 'btn-secondary', onclick: () => go('lab') }, '+ ' + t('add_gesture'))),
+    h('main', { class: 'page' }, ...cards, h('button', { class: 'btn-secondary', onclick: () => gestureDialog(null, (id) => go('lab', 'manage=' + id)) }, '+ ' + t('add_gesture'))),
     navBar('grimoire')));
   return () => {};
 }
@@ -88,8 +87,8 @@ export function mountAnalytics(root: HTMLElement, params: URLSearchParams) {
       h('div', { class: 'kv mono' },
         h('span', null, t('feature_label')), h('span', null, `${m.feature} · k=${m.k} · ≥${m.minVotes} (${Math.round(m.voteRatio * 100)}%)`),
         h('span', null, t('stat_classes')), h('span', null, m.classes.map((c) => `${className(c)}(${m.samples.filter((s) => s.label === c).length})`).join(' ')),
-        h('span', null, t('calib_status')), h('span', null, m.calib.status === 'calibrated' ? `${t('calibrated')} · p95=${fmtNum(m.calib.p95, 3)} · floor=${fmtNum(m.calib.floor, 3)} · n=${m.calib.n}` : `${t('uncalibrated')} (${m.calib.why ?? ''})`),
-        h('span', null, 'maxDist'), h('span', null, m.maxDist != null ? `${fmtNum(m.maxDist, 3)} (×${m.distMult})` : t('off')),
+        h('span', null, t('calib_status')), h('span', null, m.calib.status === 'calibrated' ? `${t('calibrated')} · spread=${fmtNum(m.calib.p95, 2)} · gap=${fmtNum(m.calib.floor, 2)} · n=${m.calib.n}` : `${t('uncalibrated')} (${m.calib.why ?? ''})`),
+        h('span', null, 'maxDist'), h('span', null, m.limits ? `${m.classes.map((c) => `${className(c)} ${fmtNum(m.limits![c], 2)}`).join(' · ')} (×${m.distMult})` : m.maxDist != null ? fmtNum(m.maxDist, 3) : t('off')),
         h('span', null, t('build')), h('span', null, `${m.build} · ${m.detector}`)));
   };
 
@@ -128,7 +127,7 @@ export function mountAnalytics(root: HTMLElement, params: URLSearchParams) {
           const near = offlineExperiment(f, k, exp.distMult, exp.split, 'near');
           const far = offlineExperiment(f, k, exp.distMult, exp.split, 'far');
           const m = r.metrics;
-          rows.push(h('tr', { class: f === 'F1' ? 'hl' : '' },
+          rows.push(h('tr', { class: f === 'F3' ? 'hl' : '' },
             h('th', null, `${f} k${k}`),
             h('td', null, `${fmtPct(m.accuracy, 0)}`, h('small', null, ` ${m.correct}/${m.knownN}`)),
             h('td', null, fmtPct(m.macroF1, 0)),

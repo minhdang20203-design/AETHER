@@ -6,7 +6,7 @@ import { SpellController } from '../control';
 import { computeAnchors, Anchors } from '../project';
 import { componentMedian } from '../ml/features';
 import type { Prediction } from '../ml/knn';
-import { state, activeModel, predictWith, classById, className, saveSettings, savePerf, uid, evalsFor } from '../store';
+import { state, activeModel, predictWith, classById, className, saveSettings, savePerf, modelStale, buildVersion, commitVersion, uid, evalsFor } from '../store';
 import { median, percentile } from '../ml/metrics';
 import { VFX, EffectBinding } from '../vfx/scene';
 import { h, icon, toast, announce, drawHand, fitCanvas, stageCover, fmtNum } from './dom';
@@ -60,6 +60,18 @@ export function mountStudio(root: HTMLElement) {
   const screen = h('div', { class: 'screen studio' }, stage.el, topRow, h('div', { class: 'studio-bottom' }, h('div', { class: 'row center' }, btnAI), aiPanel, band), exitCinema, debug);
   root.append(screen);
 
+
+  // Tập mẫu đã đổi hoặc mô hình tạo bằng cách học cũ: mời cập nhật ngay tại đây.
+  if (modelStale()) {
+    const bar = h('div', { class: 'stale-bar' }, h('span', null, t('stale')), h('button', { class: 'chip small on', onclick: async () => {
+      const r = buildVersion({ feature: 'F3', k: 3, distMult: 1 });
+      if (!r.ok) { toast(t(r.reason, { n: 3 })); return; }
+      await commitVersion(r.m);
+      toast(t('model_saved', { v: r.m.name }));
+      window.dispatchEvent(new Event('aether:rerender'));
+    } }, t('update_model')));
+    screen.append(bar);
+  }
 
   // ── 3D
   const makeVfx = () => {
@@ -205,7 +217,7 @@ export function mountStudio(root: HTMLElement) {
           h('span', { class: 'dim' }, t('instant')), h('span', null, instant),
           h('span', { class: 'dim' }, t('stable')), h('span', null, act ? className(act) : '—'),
           h('span', { class: 'dim' }, t('votes')), h('span', { class: 'mono' }, p?.top ? `${p.votes}/${cm.m.k} (${className(p.top)})` : '—'),
-          h('span', { class: 'dim' }, 'dist'), h('span', { class: 'mono' }, `${fmtNum(p?.meanDist, 3)} / ${cm.m.maxDist != null ? fmtNum(cm.m.maxDist, 3) : t('uncalibrated')}`),
+          h('span', { class: 'dim' }, 'dist'), h('span', { class: 'mono' }, `${fmtNum(p?.meanDist, 2)} / ${p?.maxDist != null ? fmtNum(p.maxDist, 2) : cm.m.maxDist != null ? '—' : t('uncalibrated')}`),
           h('span', { class: 'dim' }, t('infer_ms')), h('span', { class: 'mono' }, `${fmtNum(lastFrame?.inferMs, 1)} ms · ${fmtNum(tracker.detectHz(), 0)} Hz`),
         ),
         ...rows);

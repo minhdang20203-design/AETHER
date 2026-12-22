@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeFeature, toWidthUnits, componentMedian, frameQuality, NormLandmark } from '../src/ml/features';
-import { predict, minVotesFor, calibrate, baseThreshold, Sample } from '../src/ml/knn';
+import { predict, minVotesFor, calibrate, similarPairs, suspicious, Sample } from '../src/ml/knn';
 import { computeMetrics, UNKNOWN } from '../src/ml/metrics';
 import { SpellController } from '../src/control';
 import { coverTransform, project } from '../src/project';
@@ -35,6 +35,19 @@ describe('T06 · đặc trưng', () => {
     }
     // F0 thì đổi — đúng như kỳ vọng của phép đối chứng
     expect(computeFeature(moved, 'F0')![0]).not.toBeCloseTo(computeFeature(raw, 'F0')![0], 3);
+  });
+  it('F3 không đổi khi xoay, dịch, phóng to và lật tay trái/phải', () => {
+    const a = computeFeature(raw, 'F3')!;
+    expect(a).toHaveLength(25);
+    const th = 0.6, k = 1.8, flip = -1;
+    const m = raw.slice();
+    for (let i = 0; i < 21; i++) {
+      const x = raw[3 * i] * flip, y = raw[3 * i + 1];
+      m[3 * i] = k * (x * Math.cos(th) - y * Math.sin(th)) + 0.2;
+      m[3 * i + 1] = k * (x * Math.sin(th) + y * Math.cos(th)) - 0.1;
+      m[3 * i + 2] = k * raw[3 * i + 2] + 0.05;
+    }
+    computeFeature(m, 'F3')!.forEach((v, i) => expect(v).toBeCloseTo(a[i], 6));
   });
   it('mẫu suy biến trả null thay vì NaN', () => {
     const flat = new Array(63).fill(0.3);
@@ -82,25 +95,28 @@ describe('T07 · KNN bỏ phiếu và từ chối', () => {
     expect(p.reason).toBe('tie');
     expect(p.neighbors.map((n) => n.id)).toEqual(['a', 'b']);
   });
-  it('hiệu chỉnh: k=3 với 3 lượt/lớp → chưa đủ (R0 · rủi ro D)', () => {
+  it('hiệu chỉnh được với 3 lượt mỗi lớp, thiếu hơn thì báo chưa đủ', () => {
     const S = [1, 2, 3].map((x) => s1('a' + x, 'A', x)).concat([10, 11, 12].map((x) => s1('b' + x, 'B', x)));
-    expect(calibrate(S, 3).status).toBe('insufficient');
-    const S2 = [1, 2, 3, 4, 5].map((x) => s1('a' + x, 'A', x)).concat([10, 11, 12, 13, 14].map((x) => s1('b' + x, 'B', x)));
-    const c = calibrate(S2, 3);
-    expect(c.status).toBe('calibrated');
-    expect(c.p95).toBeGreaterThan(0);
+    expect(calibrate(S, 3).status).toBe('calibrated');
+    expect(calibrate(S.slice(1), 3).why).toBe('perClass');
   });
 });
 
-describe('Ngưỡng từ chối có mức sàn', () => {
-  it('mẫu gần như trùng nhau: rung nhẹ vẫn được nhận, tư thế ở giữa hai lớp vẫn bị từ chối', () => {
-    const S = [0, 0.001, 0.002, 0.003, 0.004].map((x) => s1('a' + x, 'A', x)).concat([10, 10.001, 10.002, 10.003, 10.004].map((x) => s1('b' + x, 'B', x)));
+describe('Ngưỡng riêng từng lớp', () => {
+  const S = [0, 0.001, 0.002].map((x) => s1('a' + x, 'A', x)).concat([10, 10.001, 10.002].map((x) => s1('b' + x, 'B', x)));
+  it('mẫu gần trùng nhau: rung nhẹ vẫn nhận, tư thế nằm xa bị từ chối, trần được áp dụng', () => {
     const c = calibrate(S, 3);
-    expect(c.p95!).toBeLessThan(0.01);
-    const max = baseThreshold(c);
-    expect(max).toBeCloseTo(2, 1);
-    expect(predict(S, [0.3], 3, 3, max).label).toBe('A');
-    expect(predict(S, [4], 3, 3, max).reason).toBe('distance');
+    expect(c.limits.A).toBeCloseTo(7, 1);
+    expect(predict(S, [0.3], 3, 2, c.limits).label).toBe('A');
+    expect(predict(S, [-9], 3, 2, c.limits).reason).toBe('distance');
+    expect(calibrate(S, 3, 1).limits.A).toBe(1);
+  });
+  it('phát hiện hai cử chỉ trùng nhau và lượt gán nhầm', () => {
+    expect(similarPairs(S, 3)).toEqual([]);
+    const dup = [...S, ...[0.0005, 0.0015, 0.0025].map((x) => s1('c' + x, 'C', x))];
+    expect(similarPairs(dup, 3).map((p) => p.a + p.b)).toEqual(['AC']);
+    const wrong = [...S, s1('x', 'A', 10.0005)];
+    expect([...suspicious(wrong, 3)]).toEqual([['x', 'B']]);
   });
 });
 
