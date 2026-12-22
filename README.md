@@ -22,6 +22,8 @@ Nothing to install. Open the live app link in **Safari** (iPhone) or **Chrome** 
 
 - The interface starts in Traditional Chinese. Tap the language button at the top of the Home screen to switch to Vietnamese or English. The labels below are the English ones.
 - Quick start: **AI Lab** → **Enable camera** → collect at least 5 samples each for Solaris and Abyss → **Update model** → open **Studio** and try open palm → fist → lower your hand.
+- To change cameras, tap the **Front / Rear** button on the camera view in AI Lab or Studio. The choice is remembered.
+- If a correct pose keeps flickering or shows "Too far from known samples", raise the distance threshold (×1.5 or ×2) in AI Lab and tap **Update model** again.
 - Use the same hand for collecting samples and for casting. Left and right hands are not converted to each other.
 - Collect and demo in the same place. Samples are stored per browser, so Safari, Chrome and the home-screen app may not share them.
 - **Settings → Show debug info** displays FPS, detection rate, p50/p95 inference time, GPU/CPU, and activation, switch and cut counts.
