@@ -47,17 +47,16 @@ export function mountStudio(root: HTMLElement) {
   const band = h('div', { class: 'studio-band' }, h('div', { class: 'band-row' }, h('div', null, spellName, spellSub), badge), stateLine);
   const aiPanel = h('div', { class: 'ai-panel', hidden: true });
   const debug = h('div', { class: 'debug mono', hidden: !s.debug });
-  const camChip = h('span', { class: 'chip small' });
   const btnAI = h('button', { class: 'pill', 'aria-pressed': 'false', onclick: () => { aiVision = !aiVision; btnAI.setAttribute('aria-pressed', String(aiVision)); btnAI.classList.toggle('on', aiVision); aiPanel.hidden = !aiVision; } }, icon('eye', 18), t('ai_vision'));
   const btnCinema = h('button', { class: 'icon-btn glass', 'aria-label': t('cinema'), onclick: () => setCinema(true) }, icon('film'));
   const exitCinema = h('button', { class: 'icon-btn glass cinema-exit', 'aria-label': t('cinema'), onclick: () => setCinema(false) }, icon('back'));
   const topRow = h('div', { class: 'studio-top' },
     h('a', { href: '#/home', class: 'icon-btn glass', 'aria-label': t('back') }, icon('back')),
-    camChip,
-    h('div', { class: 'row gap8' }, btnCinema, h('button', { class: 'icon-btn glass', 'aria-label': t('switch_camera'), onclick: () => { resetLive(); camera.switch(); } }, icon('switch'))));
+    h('div', { class: 'row gap8' }, btnCinema));
 
   let vfx: VFX | null = null;
-  const stage = createStage({ className: 'studio-stage', onFrame, onCamera: () => { resetLive(); updateChip(); } });
+  const stage = createStage({ className: 'studio-stage', onFrame, onCamera: () => resetLive() });
+  topRow.lastElementChild!.append(stage.switchBtn);
   const screen = h('div', { class: 'screen studio' }, stage.el, topRow, h('div', { class: 'studio-bottom' }, h('div', { class: 'row center' }, btnAI), aiPanel, band), exitCinema, debug);
   root.append(screen);
 
@@ -76,8 +75,6 @@ export function mountStudio(root: HTMLElement) {
   makeVfx();
 
   function setCinema(on: boolean) { cinema = on; screen.classList.toggle('cinema', on); }
-  function updateChip() { camChip.textContent = camera.state === 'on' ? (camera.facing === 'user' ? '● ' + t('cam_on') + ' · 前' : '● ' + t('cam_on') + ' · 後') : t('cam_off'); }
-  updateChip();
 
   function resetLive() {
     ctl.reset(); win.length = 0; lastPred = null; anchors = null; handAppearT = null; vfx?.clear();

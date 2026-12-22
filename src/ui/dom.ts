@@ -114,7 +114,7 @@ export function icon(name: 'home' | 'studio' | 'lab' | 'grimoire' | 'analytics' 
     analytics: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
     back: '<path d="M15 4.5L7.5 12 15 19.5" stroke-linecap="round" stroke-linejoin="round"/>',
-    switch: '<path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2M20 4v4h-4M4 20v-4h4" stroke-linecap="round" stroke-linejoin="round"/>',
+    switch: '<path d="M8 6l1.4-2h5.2L16 6h3a2 2 0 0 1 2 2v9.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" stroke-linejoin="round"/><path d="M8.3 12a3.9 3.9 0 0 1 7-1.7M15.7 13.4a3.9 3.9 0 0 1-7 1.7M15.6 8.2v2.3h-2.3M8.4 17.2v-2.3h2.3" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4"/>',
     eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M8 4v16M16 4v16"/>',
   };

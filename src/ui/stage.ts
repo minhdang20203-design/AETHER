@@ -2,7 +2,8 @@
 import { t } from '../i18n';
 import { camera } from '../camera';
 import { tracker, FrameResult } from '../tracker';
-import { h, icon, camErrorText } from './dom';
+import { h, icon, camErrorText, segmented, toast } from './dom';
+import { state } from '../store';
 
 let grantedThisSession = false;
 
@@ -10,6 +11,7 @@ export interface Stage {
   el: HTMLElement;
   overlay: HTMLCanvasElement;
   layer: HTMLElement; // nơi gắn canvas WebGL
+  switchBtn: HTMLButtonElement; // nút đổi trước/sau, màn hình tự đặt vị trí
   size(): { w: number; h: number };
   destroy(): void;
 }
@@ -21,12 +23,18 @@ export function createStage(opts: { className?: string; onFrame: (r: FrameResult
   const el = h('div', { class: 'stage ' + (opts.className ?? '') }, layer, overlay, gate);
   const video = camera.video;
   el.prepend(video);
+  if (camera.state === 'off') camera.facing = state.settings.facing;
+  const switchLabel = h('span', null, '');
+  const switchBtn = h('button', { class: 'cam-switch', 'aria-label': t('switch_camera'), onclick: async () => { if (!(await camera.switch())) toast(t('one_camera')); } }, icon('switch', 24), switchLabel);
 
   const renderGate = () => {
     gate.replaceChildren();
     const ts = tracker.state;
     const cs = camera.state;
     video.classList.toggle('mirrored', camera.mirrored);
+    switchBtn.hidden = cs !== 'on' && cs !== 'starting';
+    switchBtn.disabled = cs !== 'on';
+    switchLabel.textContent = t(camera.facing === 'user' ? 'cam_front' : 'cam_back');
     if (cs === 'on' && ts === 'ready') { gate.hidden = true; return; }
     gate.hidden = false;
     if (cs === 'off' || cs === 'error') {
@@ -35,6 +43,7 @@ export function createStage(opts: { className?: string; onFrame: (r: FrameResult
           h('p', { class: 'gate-title' }, t('privacy_title')),
           h('p', { class: 'gate-body' }, t('privacy_body')),
           cs === 'error' ? h('p', { class: 'gate-err', role: 'alert' }, camErrorText(camera.error)) : null,
+          segmented([{ value: 'user', label: t('cam_front') }, { value: 'environment', label: t('cam_back') }], camera.facing, (v) => { camera.facing = v; }, t('switch_camera')),
           h('button', { class: 'btn-primary', onclick: () => start() }, icon('studio', 20), cs === 'error' ? t('retry') : t('enable_camera')),
         ));
     } else if (cs === 'starting') {
@@ -65,7 +74,7 @@ export function createStage(opts: { className?: string; onFrame: (r: FrameResult
   else tracker.init();
 
   return {
-    el, overlay, layer,
+    el, overlay, layer, switchBtn,
     size: () => ({ w: el.clientWidth, h: el.clientHeight }),
     destroy() {
       offCam(); offTr(); offFrame();

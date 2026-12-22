@@ -194,3 +194,10 @@ table { border-collapse: collapse; }
 
 .card > .row.space > .select { flex: 1; min-width: 0; }
 .badge, .card > .row.space > .btn-secondary { white-space: nowrap; flex: none; }
+
+.cam-switch { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 10px; border-radius: 22px; border: 1px solid rgba(241, 244, 255, 0.35);
+  background: rgba(5, 7, 17, 0.72); font-size: 14px; white-space: nowrap; cursor: pointer; }
+.cam-switch[hidden] { display: none; }
+.cam-switch:disabled { opacity: 0.5; }
+.lab-stage .cam-switch { position: absolute; top: 12px; left: 12px; z-index: 3; }
+.gate-card .seg { align-self: center; }

@@ -34,10 +34,13 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
   // chế độ kiểm thử độc lập
   let test: { rec: EvalRecord; plan: string[]; i: number } | null = null;
 
-  const stage = createStage({ className: 'lab-stage', onFrame });
+  const stage = createStage({ className: 'lab-stage', onFrame, onCamera: () => {
+    // đổi camera: hủy lượt đang thu dở và mọi khung của luồng cũ
+    cap = 'idle'; frames = []; palmFracs = []; wristHist = []; lastFrame = null; absentSince = null; hint = '';
+  } });
   const guide = h('div', { class: 'stage-guide', 'aria-live': 'polite' });
   const capRing = h('div', { class: 'cap-ring' });
-  stage.el.append(guide, capRing);
+  stage.el.append(guide, capRing, stage.switchBtn);
 
   const panel = h('div', { class: 'lab-panel' });
   const screen = h('div', { class: 'screen lab' }, topBar(t('lab_title'), { back: 'home' }), stage.el, panel, navBar('lab'));
