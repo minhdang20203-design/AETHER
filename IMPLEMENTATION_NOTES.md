@@ -17,5 +17,7 @@
 | D11 | Kết quả quá 250 ms coi như cũ | Hạn này co giãn theo nhịp nhận diện thực tế | Báo lỗi trên máy Android thật (22/12, 20:38): tay rõ trong khung nhưng app không vẽ mốc. Tái hiện bằng ảnh đó với mô hình thật: suy luận > 250 ms thì mọi kết quả bị bỏ |
 | D12 | Chỉ dùng GPU, lỗi mới sang CPU | Tự đối chiếu GPU với CPU trên khung thật rồi chọn | GPU trong trình duyệt có thể rất chậm hoặc không trả về tay mà không báo lỗi |
 | D13 | Ngưỡng = p95 bỏ-một-lượt | Thêm mức sàn 20% khoảng cách trung vị tới lớp khác gần nhất | Các lượt quá giống nhau cho p95 nhỏ hơn độ rung của tay, tư thế đúng 3/3 phiếu vẫn bị từ chối |
+| D14 | Nhận diện trên luồng chính, dò hai tay | Chạy trong worker, ảnh vào tối đa 640 px, mặc định dò một tay | Máy Android thật (22/12, 21:12): CPU, 4 Hz, 168 ms mỗi khung, hình giật. Đo trên máy thử: 81–92 ms → 32 ms. Đổi lại: cảnh báo hai tay chỉ bật khi máy đủ nhanh |
+| D15 | — | Thẻ hướng dẫn 4 bước trong Lab | Người dùng thu mẫu xong không biết bước tiếp theo |
 
 Chưa làm (cắt theo thứ tự R0): 雙視圖, Portal, Supernova, ANN, PCA, âm thanh, ngoại tuyến, biến dạng nền của Abyss.

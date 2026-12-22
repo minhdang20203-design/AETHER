@@ -38,7 +38,7 @@ export interface PerfLog { id: string; at: number; quality: Quality; delegate: s
 
 export interface Settings {
   lang: Lang; quality: Quality; reduceMotion: boolean; grace: boolean; detectTwo: boolean; debug: boolean;
-  participant: string; forceCPU: boolean; autoDelegate: 'GPU' | 'CPU' | null; facing: 'user' | 'environment'; activeModelId: string | null; sessionCounter: number; currentSession: string;
+  participant: string; forceCPU: boolean; delegateChoice: 'GPU' | 'CPU' | null; facing: 'user' | 'environment'; activeModelId: string | null; sessionCounter: number; currentSession: string;
 }
 
 export const BUILTIN: ClassDef[] = [
@@ -57,7 +57,7 @@ const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers
 export const state = {
   settings: {
     lang: 'zh-Hant-TW', quality: 'balanced', reduceMotion: prefersReduced, grace: false, detectTwo: true, debug: false,
-    participant: 'P01', forceCPU: false, autoDelegate: null, facing: 'user', activeModelId: null, sessionCounter: 1, currentSession: '',
+    participant: 'P01', forceCPU: false, delegateChoice: null, facing: 'user', activeModelId: null, sessionCounter: 1, currentSession: '',
   } as Settings,
   classes: [...BUILTIN] as ClassDef[],
   trials: [] as Trial[],

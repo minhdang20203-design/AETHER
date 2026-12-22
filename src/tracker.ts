@@ -48,6 +48,9 @@ class Tracker {
   private probeMs: number[] = [];
   private lastProbe = 0;
   private framesSinceInit = 0;
+  private worker: Worker | null = null;
+  private inFlight: { id: number; t: number; sid: number; at: number; srcW: number; srcH: number } | null = null;
+  private frameId = 0;
   private nextAt = 0;
 
   constructor() {
@@ -74,6 +77,8 @@ class Tracker {
     }
     this.state = 'loading';
     this.emitState();
+    if (await this.initWorker()) { this.state = 'ready'; this.emitState(); return; }
+    // Dự phòng: trình duyệt không chạy được bản nền thì nhận diện trên luồng chính.
     try {
       const fileset = await FilesetResolver.forVisionTasks(new URL('./mediapipe/wasm', document.baseURI).href);
       let modelPath = REMOTE_MODEL;
@@ -83,13 +88,13 @@ class Tracker {
         if (r.ok && !ct.includes('text/html') && (r.headers.get('content-length') ?? '1') !== '0') modelPath = LOCAL_MODEL;
       } catch { /* dùng bản từ xa */ }
       this.modelSource = modelPath === LOCAL_MODEL ? 'local' : 'googleapis';
-      this.numHands = state.settings.detectTwo ? 2 : 1;
+      this.numHands = 1;
       const make = this.make = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: modelPath, delegate },
         runningMode: 'VIDEO', numHands: this.numHands,
         minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
       });
-      const cpu = state.settings.forceCPU || state.settings.autoDelegate === 'CPU';
+      const cpu = state.settings.forceCPU || state.settings.delegateChoice === 'CPU';
       this.probeState = cpu ? 'done' : 'off';
       this.framesSinceInit = 0; this.handsSeen = 0;
       if (cpu) { this.lm = await make('CPU'); this.delegate = 'CPU'; }
@@ -103,7 +108,67 @@ class Tracker {
     this.emitState();
   }
 
+  private initWorker(): Promise<boolean> {
+    if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined' || typeof OffscreenCanvas === 'undefined') return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (ok: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (!ok) { w.terminate(); this.worker = null; }
+        resolve(ok);
+      };
+      const w = new Worker(new URL('./mediapipe/hand-worker.js', document.baseURI));
+      const timer = setTimeout(() => finish(false), 40000);
+      w.onerror = (e) => { console.warn('worker', e.message); if (!done) finish(false); else this.dropWorker(e.message); };
+      w.onmessage = (e) => {
+        const d = e.data;
+        if (d.type === 'ready') { this.worker = w; this.delegate = d.delegate; this.modelSource = 'local'; finish(true); }
+        else if (d.type === 'fatal') { console.warn('worker', d.error); finish(false); }
+        else if (d.type === 'settled') { if (!state.settings.forceCPU) { state.settings.delegateChoice = d.delegate; void saveSettings(); } }
+        else if (d.type === 'result' || d.type === 'error') {
+          const f = this.inFlight;
+          if (!f || f.id !== d.id) return;
+          this.inFlight = null;
+          if (d.type === 'error') { this.lastError = d.error.slice(0, 120); return; }
+          this.lastError = '';
+          this.delegate = d.delegate;
+          if (f.sid === camera.streamId && camera.state === 'on') this.deliver(d.landmarks, d.handedness, f.t, d.ms, f.sid, f.srcW, f.srcH);
+        }
+      };
+      w.postMessage({
+        type: 'init', wasm: new URL('./mediapipe/wasm', document.baseURI).href, model: new URL(LOCAL_MODEL, document.baseURI).href,
+        delegate: state.settings.forceCPU ? 'CPU' : state.settings.delegateChoice ?? 'auto', two: state.settings.detectTwo,
+      });
+    });
+  }
+
+  /** Bản nền hỏng giữa chừng: nạp lại bằng luồng chính. */
+  private dropWorker(why: string) {
+    this.worker?.terminate();
+    this.worker = null; this.inFlight = null; this.lastError = why;
+    this.initWorker = () => Promise.resolve(false);
+    this.state = 'idle';
+    void this.init();
+  }
+
+  private async sendFrame(v: HTMLVideoElement) {
+    const now = performance.now();
+    if (this.inFlight) { if (now - this.inFlight.at > 10000) this.dropWorker('worker timeout'); return; }
+    const f = { id: ++this.frameId, t: now, sid: camera.streamId, at: now, srcW: v.videoWidth, srcH: v.videoHeight };
+    this.inFlight = f;
+    const k = Math.min(1, 640 / Math.max(f.srcW, f.srcH)); // mô hình chỉ cần ảnh nhỏ
+    try {
+      const bmp = await createImageBitmap(v, { resizeWidth: Math.round(f.srcW * k), resizeHeight: Math.round(f.srcH * k), resizeQuality: 'low' })
+        .catch(() => createImageBitmap(v));
+      if (this.inFlight !== f || !this.worker) { bmp.close(); return; }
+      this.worker.postMessage({ type: 'frame', id: f.id, bmp }, [bmp]);
+    } catch (e) { this.inFlight = null; this.lastError = String((e as any)?.message ?? e).slice(0, 120); }
+  }
+
   async setNumHands(n: number) {
+    this.worker?.postMessage({ type: 'two', two: n === 2 });
     this.numHands = n;
     if (this.lm) await this.lm.setOptions({ numHands: n });
   }
@@ -186,19 +251,20 @@ class Tracker {
       this.inferMs = []; this.detectTimes = [];
     } else this.probe?.close();
     this.probe = null;
-    if (state.settings.autoDelegate !== d) { state.settings.autoDelegate = d; void saveSettings(); }
+    if (state.settings.delegateChoice !== d) { state.settings.delegateChoice = d; void saveSettings(); }
   }
 
   private frame() {
     if (!this.running) return;
-    try { this.detect(); this.lastError = ''; } catch (e) { console.warn(e); this.lastError = String((e as any)?.message ?? e).slice(0, 120); }
+    try { this.detect(); if (!this.worker) this.lastError = ''; } catch (e) { console.warn(e); this.lastError = String((e as any)?.message ?? e).slice(0, 120); }
     this.schedule();
   }
 
   private detect() {
     const v = camera.video;
-    if ((!this.lm && !this.sim) || this.state !== 'ready' || camera.state !== 'on' || v.readyState < 2 || !v.videoWidth) return;
+    if ((!this.lm && !this.sim && !this.worker) || this.state !== 'ready' || camera.state !== 'on' || v.readyState < 2 || !v.videoWidth) return;
     if (document.hidden) return;
+    if (this.worker) { void this.sendFrame(v); return; }
     if (performance.now() < this.nextAt) return; // chừa thời gian cho vòng vẽ khi suy luận chậm
     const sid = camera.streamId;
     let t = performance.now();
@@ -210,17 +276,22 @@ class Tracker {
     const ms = done - t0;
     this.nextAt = done + Math.min(ms * 0.4, 40);
     if (sid !== camera.streamId) return; // kết quả của luồng cũ
+    this.deliver(res.landmarks ?? [], res.handedness, t, ms, sid, v.videoWidth, v.videoHeight);
+    this.checkDelegate(v, res.landmarks?.length ?? 0);
+  }
+
+  private deliver(landmarks: any[], handedness: any, t: number, ms: number, sid: number, srcW: number, srcH: number) {
+    const done = performance.now();
     this.inferMs.push(ms); if (this.inferMs.length > 600) this.inferMs.shift();
     this.detectTimes.push(t); if (this.detectTimes.length > 120) this.detectTimes.shift();
-    const srcW = v.videoWidth, srcH = v.videoHeight;
-    const hands = res.landmarks?.length ?? 0;
+    const hands = landmarks.length;
     if (!this.framesSinceInit++) this.firstFrameAt = done;
     if (hands) this.handsSeen++;
     const out: FrameResult = { t, done, streamId: sid, hands, lms: null, raw: null, handedness: '?', issue: 'none', palmFrac: 0, srcW, srcH, inferMs: ms };
     if (hands >= 1) {
-      const lms = res.landmarks[0] as NormLandmark[];
+      const lms = landmarks[0] as NormLandmark[];
       out.lms = lms;
-      out.handedness = res.handedness?.[0]?.[0]?.categoryName ?? '?';
+      out.handedness = handedness?.[0]?.[0]?.categoryName ?? '?';
       if (hands > 1) out.issue = 'multi';
       else {
         const q = frameQuality(lms, srcW, srcH);
@@ -230,7 +301,6 @@ class Tracker {
       }
     }
     for (const l of this.listeners) l(out);
-    this.checkDelegate(v, hands);
   }
 
   detectHz(): number | null {

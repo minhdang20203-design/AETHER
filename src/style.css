@@ -202,10 +202,18 @@ table { border-collapse: collapse; }
 .lab-stage .cam-switch { position: absolute; top: 12px; left: 12px; z-index: 3; }
 .gate-card .seg { align-self: center; }
 
-.diag { position: absolute; right: 12px; top: 12px; z-index: 3; max-width: 58%; padding: 4px 8px; border-radius: 10px; background: rgba(5, 7, 17, 0.72); color: var(--cyan); font-size: 11px; line-height: 16px; text-align: right; }
+.diag { position: absolute; left: 12px; top: 62px; z-index: 3; max-width: 90%; padding: 4px 8px; border-radius: 10px; background: rgba(5, 7, 17, 0.72); color: var(--cyan); font-size: 11px; line-height: 16px; text-align: right; }
 .diag[hidden] { display: none; }
 .lab-stage .cap-ring { top: 48px; }
 
 .shutter { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 3; min-height: 52px; padding: 0 22px; border-radius: 26px; border: 2px solid rgba(5, 7, 17, 0.5); background: #8FF0FF; color: #050711; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .shutter[hidden] { display: none; }
 .shutter:disabled { opacity: 0.45; }
+
+.coach { gap: 12px; border-color: rgba(82, 229, 255, 0.45); }
+.coach-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.coach-steps li { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; text-align: center; color: var(--dim); }
+.coach-steps b { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--raise2); border: 1px solid var(--line); font-size: 14px; }
+.coach-steps li.cur { color: var(--text); } .coach-steps li.cur b { background: #8FF0FF; color: #050711; }
+.coach-steps li.done b { background: rgba(70, 234, 176, 0.2); color: var(--green); }
+.coach-tip { margin: 0; color: var(--gold); font-size: 15px; line-height: 22px; }

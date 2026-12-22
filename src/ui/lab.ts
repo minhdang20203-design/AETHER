@@ -10,6 +10,7 @@ import { h, icon, toast, announce, drawHand, fitCanvas, stageCover, segmented, g
 import { createStage } from './stage';
 import { navBar, topBar, go } from './shell';
 
+const GOAL = 5; // lượt mỗi lớp cho lần thử đầu (hiệu chỉnh cần ≥ k+1)
 type CapState = 'idle' | 'arming' | 'collecting';
 const POSE_KEY: Record<string, string> = { solaris: 'pose_solaris', abyss: 'pose_abyss', glacia: 'pose_glacia', voltaris: 'pose_voltaris' };
 
@@ -61,7 +62,45 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
   function currentSplit(): Split { return test ? 'test' : ui.split; }
 
   function render() {
-    panel.replaceChildren(...(test ? [testPanel()] : [collectPanel(), modelPanel()]));
+    panel.replaceChildren(...(test ? [testPanel()] : [coachPanel(), collectPanel(), modelPanel()]));
+  }
+
+  // ───────── hướng dẫn từng bước ─────────
+  function coachPanel() {
+    const counts = trainCounts();
+    const n = (id: string) => counts.get(id) ?? 0;
+    const am = activeModel();
+    // lớp đủ mẫu nhưng chưa nằm trong mô hình đang dùng, hoặc mô hình thiếu lượt mới
+    const trained = am ? am.m.samples.length : 0;
+    const totalReady = [...counts.values()].filter((x) => x >= GOAL).reduce((a, b) => a + b, 0);
+    const twoReady = [...counts.values()].filter((x) => x >= GOAL).length >= 2;
+    const upToDate = !!am && trained >= totalReady;
+    const order = ['solaris', 'abyss'];
+    const next = twoReady ? null : order.find((id) => n(id) < GOAL) ?? null;
+    const step = (i: number, done: boolean, cur: boolean, text: string) => h('li', { class: (done ? 'done' : '') + (cur ? ' cur' : '') }, h('b', null, done ? '✓' : String(i)), text);
+    let action: Node;
+    if (next) {
+      action = ui.label === next && ui.split === 'train'
+        ? h('p', { class: 'coach-tip' }, t('coach_collect', { c: className(next), pose: t(POSE_KEY[next]) }))
+        : h('button', { class: 'btn-primary', onclick: () => { ui.label = next; ui.split = 'train'; render(); } }, t('coach_next', { c: className(next) }));
+    } else if (!upToDate) action = h('button', { class: 'btn-primary', onclick: trainAndGo }, t('coach_train'));
+    else action = h('button', { class: 'btn-primary', onclick: () => go('studio') }, t('coach_studio'));
+    return h('section', { class: 'card coach' },
+      h('ol', { class: 'coach-steps' },
+        step(1, n('solaris') >= GOAL, next === 'solaris', `Solaris ${Math.min(n('solaris'), GOAL)}/${GOAL}`),
+        step(2, n('abyss') >= GOAL, next === 'abyss', `Abyss ${Math.min(n('abyss'), GOAL)}/${GOAL}`),
+        step(3, upToDate && twoReady, !next && !upToDate, t('coach_s3')),
+        step(4, false, !next && upToDate, t('coach_s4'))),
+      action);
+  }
+  async function trainAndGo() {
+    const r = buildVersion({ feature: ui.feature, k: ui.k, distMult: ui.distMult });
+    if (!r.ok) { toast(t(r.reason)); return; }
+    await commitVersion(r.m);
+    toast(t('model_saved', { v: r.m.name }));
+    const w = overlapWarnings(r.m);
+    if (w.length) { render(); toast(t('overlap_warn', { a: className(w[0].a), b: className(w[0].b), n: w[0].frac }), 5000); return; }
+    go('studio');
   }
 
   // ───────── thu mẫu ─────────
@@ -135,7 +174,7 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
       if (r.issue === 'ok' && r.lms) {
         wristHist.push([r.lms[0].x, r.lms[0].y]);
         if (wristHist.length > 3) wristHist.shift();
-        const stable = wristHist.length === 3 && Math.hypot(wristHist[2][0] - wristHist[0][0], wristHist[2][1] - wristHist[0][1]) < 0.015;
+        const stable = wristHist.length === 3 && Math.hypot(wristHist[2][0] - wristHist[0][0], wristHist[2][1] - wristHist[0][1]) < 0.04; // đặc trưng tính theo cổ tay nên máy cầm tay rung nhẹ không ảnh hưởng
         if (stable) { cap = 'collecting'; capStart = r.t; }
       }
     } else if (cap === 'collecting') {

@@ -1,3 +1,4 @@
 node_modules/
 dist/
-public/mediapipe/
+public/mediapipe/wasm/
+public/mediapipe/vision_bundle.js

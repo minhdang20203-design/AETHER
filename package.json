@@ -7,7 +7,7 @@
     "build": "npm run prepare-wasm && tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "prepare-wasm": "node -e \"require('fs').cpSync('node_modules/@mediapipe/tasks-vision/wasm','public/mediapipe/wasm',{recursive:true})\""
+    "prepare-wasm": "node -e \"const f=require('fs'),s='node_modules/@mediapipe/tasks-vision/';f.cpSync(s+'wasm','public/mediapipe/wasm',{recursive:true});f.cpSync(s+'vision_bundle.cjs','public/mediapipe/vision_bundle.js')\""
   },
   "keywords": [],
   "author": "",

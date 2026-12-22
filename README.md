@@ -21,13 +21,13 @@ Pipeline: camera → MediaPipe (21 hand landmarks) → F1 features → KNN with 
 Nothing to install. Open the live app link in **Safari** (iPhone) or **Chrome** (Android) and allow camera access when asked.
 
 - The interface starts in Traditional Chinese. Tap the language button at the top of the Home screen to switch to Vietnamese or English. The labels below are the English ones.
-- Quick start: **AI Lab** → **Enable camera** → collect at least 5 samples each for Solaris and Abyss → **Update model** → open **Studio** and try open palm → fist → lower your hand.
+- Quick start: **AI Lab** → **Enable camera**, then follow the four-step card under the camera view: 5 Solaris samples, 5 Abyss samples, build the model, cast in the Studio.
 - To change cameras, tap the **Front / Rear** button on the camera view in AI Lab or Studio. The choice is remembered.
 - If a correct pose keeps flickering or shows "Too far from known samples", raise the distance threshold (×1.5 or ×2) in AI Lab and tap **Update model** again.
 - Use the same hand for collecting samples and for casting. Left and right hands are not converted to each other.
 - Collect and demo in the same place. Samples are stored per browser, so Safari, Chrome and the home-screen app may not share them.
 - **Settings → Show debug info** displays FPS, detection rate, p50/p95 inference time, GPU/CPU, and activation, switch and cut counts.
-- The line at the top right of the AI Lab camera view shows live status: GPU/CPU, detections per second, inference time and number of hands. If detection still fails, turn on **Settings → Force CPU detection** and reload the page.
+- The status line on the AI Lab camera view shows live status: GPU/CPU, detections per second, inference time and number of hands. If detection still fails, turn on **Settings → Force CPU detection** and reload the page.
 - After each session, use **Analytics → Export JSON backup** to keep your data. **Import backup** restores it.
 
 ## 2. Data collection protocol
@@ -72,6 +72,7 @@ npm run build     # writes dist/
 - **Privacy:** camera frames and hand landmarks are processed on the phone and never uploaded. Files are created only when you tap an export button. The microphone is not used.
 - **Network:** the MediaPipe hand model (`models/hand_landmarker.task`, by Google) is served from this site. Offline use is not supported.
 - **GPU or CPU:** the app starts on the GPU, compares it with the CPU on live frames, and keeps whichever one detects hands and runs faster on that phone.
+- **Two hands:** detecting a second hand takes about twice as long, so the two-hand warning is only active on phones that are fast enough.
 - **Rejection threshold:** the 95th percentile of leave-one-out distances, but never below 20% of the median distance to the nearest other class.
 - **Results:** a model version shows "Not tested" until an independent test has been run on it. Results from `?sim=1` are simulated and must not be reported.
 - The build ID appears at the bottom of the Home and Settings screens.
