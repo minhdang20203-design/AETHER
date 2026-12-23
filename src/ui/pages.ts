@@ -213,6 +213,7 @@ export function mountSettings(root: HTMLElement) {
         h('div', { class: 'label-sm' }, t('quality')),
         segmented((['lite', 'balanced', 'ultra'] as Quality[]).map((q) => ({ value: q, label: t('quality_' + q) })), s.quality, (v) => { s.quality = v; saveSettings(); }),
         toggle('reduce_motion', () => s.reduceMotion, (v) => { s.reduceMotion = v; }),
+        toggle('sound', () => s.sound, (v) => { s.sound = v; }),
         toggle('grace', () => s.grace, (v) => { s.grace = v; }),
         toggle('detect_two', () => s.detectTwo, (v) => { s.detectTwo = v; tracker.setNumHands(v ? 2 : 1); }),
         toggle('debug_hud', () => s.debug, (v) => { s.debug = v; }),

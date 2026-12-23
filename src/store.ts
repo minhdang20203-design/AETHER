@@ -44,7 +44,7 @@ export interface EvalRecord {
 export interface PerfLog { id: string; at: number; quality: Quality; delegate: string; renderFps: number | null; detectHz: number | null; inferP50: number | null; inferP95: number | null; activationMs: number[]; durationS: number; ua: string }
 
 export interface Settings {
-  lang: Lang; quality: Quality; reduceMotion: boolean; grace: boolean; detectTwo: boolean; debug: boolean;
+  lang: Lang; quality: Quality; reduceMotion: boolean; sound: boolean; grace: boolean; detectTwo: boolean; debug: boolean;
   participant: string; forceCPU: boolean; delegateChoice: 'GPU' | 'CPU' | null; facing: 'user' | 'environment'; hidden: string[]; rev: number; activeModelId: string | null; sessionCounter: number; currentSession: string;
 }
 
@@ -63,8 +63,8 @@ const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers
 
 export const state = {
   settings: {
-    lang: 'zh-Hant-TW', quality: 'balanced', reduceMotion: prefersReduced, grace: true, detectTwo: true, debug: false,
-    participant: 'P01', forceCPU: false, delegateChoice: null, facing: 'user', hidden: [], rev: 2, activeModelId: null, sessionCounter: 1, currentSession: '',
+    lang: 'zh-Hant-TW', quality: 'balanced', reduceMotion: prefersReduced, sound: true, grace: true, detectTwo: true, debug: false,
+    participant: 'P01', forceCPU: false, delegateChoice: null, facing: 'user', hidden: [], rev: 3, activeModelId: null, sessionCounter: 1, currentSession: '',
   } as Settings,
   classes: [...BUILTIN] as ClassDef[],
   trials: [] as Trial[],
@@ -99,7 +99,9 @@ export async function loadAll() {
   const s = metas.find((m) => m.id === 'settings');
   if (s) {
     Object.assign(state.settings, s.value);
-    if (!s.value.rev) { state.settings.rev = 2; state.settings.grace = true; } // bản cũ tắt mặc định, làm phép chập chờn
+    if (!s.value.rev) state.settings.grace = true; // bản cũ tắt mặc định, làm phép chập chờn
+    // Bản cũ tự hạ xuống Lite khi nhận diện còn làm nghẽn màn hình, rồi lưu luôn: trả về mức chuẩn.
+    if ((s.value.rev ?? 0) < 3) { state.settings.quality = 'balanced'; state.settings.rev = 3; }
   }
   if (!state.settings.currentSession) state.settings.currentSession = sessionName(state.settings.sessionCounter);
   const cls = await DB.getAll<ClassDef>('classes');

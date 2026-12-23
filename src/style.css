@@ -246,3 +246,5 @@ table { border-collapse: collapse; }
 .fx-opt .glyph { color: var(--c); } .fx-opt small { font-size: 10px; line-height: 13px; color: var(--dim); text-align: center; overflow-wrap: anywhere; }
 .fx-opt.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--raise2)); }
 .modal-card .pose-hint, .modal-card .warn { margin: 0; } .modal-card .warn:empty, .modal-card .pose-hint:empty { display: none; }
+
+.state-line.full { color: var(--gold); font-weight: 700; }

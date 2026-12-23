@@ -23,6 +23,7 @@
 | D17 | ≥ 3–5 lượt/lớp | 3 lượt/lớp, hiệu chỉnh bằng bỏ-một-lượt trong lớp | Yêu cầu của chủ dự án |
 | D18 | Chỉ xóa lượt gần nhất | Quản lý từng lượt (vẽ lại từ mốc), xóa mẫu, thêm/sửa/xóa cử chỉ, cảnh báo cử chỉ trùng | Yêu cầu của chủ dự án |
 | D19 | 4 hiệu ứng | Thêm Ignis, Aqua, Sakura, Portal, vòng sóng khi kích hoạt và xem trước trong hộp thoại | Yêu cầu của chủ dự án (23/12). Không đổi phần nhận diện |
+| D20 | Hiệu ứng vẽ đè lên video | Lớp dàn dựng: nạp năng lượng, sóng, phóng, khung va chạm, nổ; hậu kỳ bloom, làm tối cảnh, ánh sáng phép nhân lên hình camera; âm thanh tổng hợp | Yêu cầu của chủ dự án (23/12), theo video tham khảo. Không dùng chớp trắng đen liên tiếp như video; chỉ một khung nét sáng trên nền tối. Bỏ tay khi đã nạp đầy thì phép phóng đi thay vì tắt trong 250 ms như đặc tả |
 
 Giới hạn đã biết: tư thế chỉ khác ngón cái (giơ ngón cái so với nắm tay, bốn ngón so với xòe tay) lọt qua bộ từ chối khoảng 70–80% trong phép đo ngoại tuyến trên.
 

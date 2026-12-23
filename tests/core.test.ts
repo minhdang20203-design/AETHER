@@ -4,6 +4,7 @@ import { predict, minVotesFor, calibrate, similarPairs, suspicious, Sample } fro
 import { computeMetrics, UNKNOWN } from '../src/ml/metrics';
 import { SpellController } from '../src/control';
 import { coverTransform, project } from '../src/project';
+import { Director } from '../src/vfx/cinema';
 
 // Bộ mốc chuẩn tổng hợp — CHỈ dùng kiểm thử kỹ thuật, không phải dữ liệu tay thật.
 function synthHand(): NormLandmark[] {
@@ -221,5 +222,28 @@ describe('T13 · bảng đối chứng chỉ số', () => {
     const m = computeMetrics([], ['A', 'B']);
     expect(m.accuracy).toBeNull();
     expect(m.macroF1).toBeNull();
+  });
+});
+
+describe('Dàn dựng: nạp, phóng, nổ', () => {
+  const c = { x: 200, y: 500 };
+  const run = (d: Director, ms: number, act: string | null, reduce = false) => { const q: string[] = []; for (let i = 0; i < ms / 10; i++) { d.step(0.01, act, c, 100, 390, 844, reduce); q.push(...d.cues); } return q; };
+  it('giữ đủ rồi bỏ tay: phóng, va chạm, nổ đúng một lần rồi về nghỉ', () => {
+    const d = new Director();
+    expect(run(d, 2400, 'solaris').filter((x) => x === 'charged')).toHaveLength(1);
+    const q = run(d, 3000, null);
+    expect(q.filter((x) => x !== 'wave')).toEqual(['launch', 'impact', 'boom']);
+    expect(d.phase).toBe('idle');
+    expect(d.charge).toBe(0);
+  });
+  it('bỏ tay khi chưa nạp đầy: không nổ', () => {
+    const d = new Director();
+    run(d, 1500, 'solaris');
+    expect(run(d, 2000, null)).toEqual([]);
+  });
+  it('giảm chuyển động: bỏ khung va chạm', () => {
+    const d = new Director();
+    run(d, 2400, 'abyss', true);
+    expect(run(d, 3000, null, true).filter((x) => x !== 'wave')).toEqual(['launch', 'boom']);
   });
 });

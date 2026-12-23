@@ -109,7 +109,7 @@ export function glyph(effect: string, size = 24, extraClass = '') {
   return span;
 }
 
-export function icon(name: 'home' | 'studio' | 'lab' | 'grimoire' | 'analytics' | 'settings' | 'back' | 'switch' | 'eye' | 'film', size = 22) {
+export function icon(name: 'home' | 'studio' | 'lab' | 'grimoire' | 'analytics' | 'settings' | 'back' | 'switch' | 'eye' | 'film' | 'sound' | 'mute', size = 22) {
   const P: Record<string, string> = {
     home: '<path d="M3.5 11L12 4l8.5 7v8.5h-5.5v-5h-6v5H3.5z" stroke-linejoin="round"/>',
     studio: '<rect x="3" y="6.5" width="18" height="13" rx="3"/><path d="M8.5 6.5l1.5-2.5h4l1.5 2.5"/><circle cx="12" cy="13" r="3.4"/>',
@@ -120,6 +120,8 @@ export function icon(name: 'home' | 'studio' | 'lab' | 'grimoire' | 'analytics' 
     back: '<path d="M15 4.5L7.5 12 15 19.5" stroke-linecap="round" stroke-linejoin="round"/>',
     switch: '<path d="M8 6l1.4-2h5.2L16 6h3a2 2 0 0 1 2 2v9.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" stroke-linejoin="round"/><path d="M8.3 12a3.9 3.9 0 0 1 7-1.7M15.7 13.4a3.9 3.9 0 0 1-7 1.7M15.6 8.2v2.3h-2.3M8.4 17.2v-2.3h2.3" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4"/>',
     eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    sound: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" stroke-linejoin="round"/><path d="M15 9a4.200 4.200 0 0 1 0 6M17.500 6.500a8 8 0 0 1 0 11" stroke-linecap="round"/>',
+    mute: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" stroke-linejoin="round"/><path d="M15.500 9.500l5 5M20.500 9.500l-5 5" stroke-linecap="round"/>',
     film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M8 4v16M16 4v16"/>',
   };
   const span = h('span', { class: 'icon', 'aria-hidden': 'true' });

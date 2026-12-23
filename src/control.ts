@@ -122,7 +122,7 @@ export class SpellController {
 
   private step(t: number): ControlEvent[] {
     if (this.active && this.emitting) {
-      if (this.lossSince != null && t - this.lossSince >= this.p.cutMs) this.cut(t, this.lossCause);
+      if (this.lossSince != null && t - this.lossSince >= Math.max(this.p.cutMs, Math.min(1.4 * this.interval, 180))) this.cut(t, this.lossCause);
       else if (this.rejectSince != null && t - this.rejectSince >= this.p.graceMs) this.cut(t, 'reject');
       else if (this.lastInput != null && t - this.lastInput >= Math.max(this.p.cutMs + 50, 2.5 * this.interval)) this.cut(t, 'stale');
     }

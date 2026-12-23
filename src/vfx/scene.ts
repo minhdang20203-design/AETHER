@@ -1,9 +1,10 @@
 // AETHER · kết xuất 3D. Một canvas WebGL trong suốt đặt trên <video> DOM, đơn vị = CSS px, trục y hướng xuống.
 // Không tự sửa nhãn: chỉ nhận phép đang hoạt động, cường độ và điểm neo.
 import * as THREE from 'three';
-import type { Anchors } from '../project';
+import type { Anchors, Cover } from '../project';
 import type { ControlView } from '../control';
 import type { Effect, Quality } from '../store';
+import { Cinema, PALETTE, CinemaCue } from './cinema';
 
 export const PARTICLES: Record<Quality, number> = { lite: 500, balanced: 2500, ultra: 10000 };
 const MAX_PARTICLES = PARTICLES.ultra;
@@ -179,7 +180,7 @@ void main(){
   float depth = clamp(p.z / uW, -1.0, 1.0);
   gl_PointSize = uPx * max(1.5, (2.2 + seed.z*2.8) * sz * (uW/110.0) * (1.0 + 0.35*depth));
   vColor = c;
-  vAlpha = a * uIntensity * min(tw, 1.0) * (0.75 + 0.25*depth);
+  vAlpha = a * uIntensity * min(tw, 1.0) * (0.75 + 0.25*depth) * (vPetal.x > 0.5 ? 1.0 : 0.72);
 }`;
 
 const PARTICLE_FS = /* glsl */ `
@@ -291,18 +292,6 @@ void main(){
   gl_FragColor = o*uIntensity;
 }`;
 
-// Vòng sóng khi phép vừa kích hoạt: tỏa ra và mờ dần, không chớp trắng
-const BURST_FS = /* glsl */ `
-uniform float uT; uniform vec3 uColor; varying vec2 vUv;
-void main(){
-  float d = length(vUv*2.0 - 1.0); if (d > 1.0) discard;
-  float e = 1.0 - pow(1.0 - uT, 3.0); float r = 0.15 + 0.78*e;
-  float k = exp(-pow((d - r)/(0.015 + 0.035*uT), 2.0)) + 0.25*exp(-pow((d - r*0.82)/0.05, 2.0));
-  vec3 c = uColor*k*(1.0 - uT)*0.8;
-  gl_FragColor = vec4(c, max(c.r, max(c.g, c.b)));
-}`;
-export const BURST_COLOR: Record<Effect, number> = { solaris: 0xffa040, abyss: 0x8a55ff, glacia: 0x8fe4ff, voltaris: 0x7aa4ff, ignis: 0xff6a20, aqua: 0x38bfff, sakura: 0xff8fbe, portal: 0x40e8c4 };
-
 const CRYSTAL_VS = /* glsl */ `varying vec3 vN; void main(){ vN = normalize(normalMatrix*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
 const CRYSTAL_FS = /* glsl */ `
 uniform float uAlpha; uniform vec3 uTint; uniform float uTintMix; varying vec3 vN;
@@ -357,10 +346,6 @@ export class VFX {
   private weights = new Array<number>(N_FX).fill(0);
   private disc!: THREE.Mesh;
   private dmat!: THREE.ShaderMaterial;
-  private burst!: THREE.Mesh;
-  private bmat!: THREE.ShaderMaterial;
-  private burstT = 1;
-  private lastActive: string | null = null;
   private tips: THREE.Vector2[] = Array.from({ length: 5 }, () => v2());
   private intensity = 0;
   private grow = 0;
@@ -373,9 +358,15 @@ export class VFX {
   // FPS
   frameTimes: number[] = [];
   private lowSince: number | null = null;
+  cine!: Cinema;
+  /** Báo cho âm thanh, rung. */
+  onCue: ((c: CinemaCue, e: Effect | null) => void) | null = null;
+  private parent: HTMLElement;
+  private pr = 1;
+  private bound: EffectBinding | null = null;
 
   constructor(parent: HTMLElement, quality: Quality, reduce: boolean) {
-    this.quality = quality; this.reduce = reduce;
+    this.quality = quality; this.reduce = reduce; this.parent = parent;
     this.renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: 'high-performance', premultipliedAlpha: true });
     this.renderer.setClearColor(0x000000, 0);
     const el = this.renderer.domElement;
@@ -432,13 +423,8 @@ export class VFX {
       uniforms: { uTime: { value: 0 }, uAqua: { value: 0 }, uPortal: { value: 0 }, uIntensity: { value: 0 }, uLite: { value: 0 }, uTint: { value: this.tint }, uTintMix: { value: 0 } },
     });
     this.disc = new THREE.Mesh(quad, this.dmat);
-    this.bmat = glowBlend(new THREE.ShaderMaterial({
-      vertexShader: QUAD_VS, fragmentShader: BURST_FS, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
-      uniforms: { uT: { value: 1 }, uColor: { value: new THREE.Color() } },
-    }));
-    this.burst = new THREE.Mesh(quad, this.bmat);
-    this.disc.renderOrder = 1; this.burst.renderOrder = 4;
-    for (const m of [this.disc, this.burst]) { m.frustumCulled = false; m.visible = false; this.scene.add(m); }
+    this.disc.renderOrder = 1; this.disc.frustumCulled = false; this.disc.visible = false;
+    this.scene.add(this.disc);
 
     // tinh thể Glacia
     const oct = new THREE.OctahedronGeometry(1, 0);
@@ -455,6 +441,7 @@ export class VFX {
       this.crystals.push(m);
       this.scene.add(m);
     }
+    this.cine = new Cinema(this.scene, glowBlend);
     this.setQuality(quality);
   }
 
@@ -463,13 +450,21 @@ export class VFX {
     const dpr = window.devicePixelRatio || 1;
     const pr = q === 'lite' ? 1 : q === 'balanced' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
     this.renderer.setPixelRatio(pr);
-    this.pmat.uniforms.uPx.value = pr;
+    this.pr = pr;
+    if (this.w > 1) this.resizeTargets();
     this.cmat.uniforms.uLite.value = this.dmat.uniforms.uLite.value = q === 'lite' ? 1 : 0;
     this.pts.geometry.setDrawRange(0, PARTICLES[q]);
     this.pmat.uniforms.uPetals.value = Math.min(0.24, 170 / PARTICLES[q]);
     this.lowSince = null;
     this.frameTimes = [];
   }
+
+  private get fxScale() { return this.quality === 'ultra' ? 1.5 : 1; }
+  private resizeTargets() { this.cine.resize(this.w, this.h); }
+  /** Hình camera để ghép ánh sáng; cover và gương phải khớp thẻ video phía dưới. */
+  setCamera(src: HTMLVideoElement | HTMLCanvasElement | null, cover: Cover | null, mirrored: boolean) { this.cine.setSource(src); this.cine.cover = cover; this.cine.mirrored = mirrored; }
+  get charge() { return this.cine.dir.charge; }
+  get phase() { return this.cine.dir.phase; }
 
   setReduce(r: boolean) { this.reduce = r; this.pmat.uniforms.uReduce.value = r ? 1 : 0; }
 
@@ -478,10 +473,11 @@ export class VFX {
     this.renderer.setSize(w, h, true);
     this.cam.left = 0; this.cam.right = w; this.cam.top = 0; this.cam.bottom = h;
     this.cam.updateProjectionMatrix();
+    this.resizeTargets();
     this.sm = null; // xoay máy: xóa vệt cũ
   }
 
-  clear() { this.weights.fill(0); this.lastActive = null; this.burstT = 1; this.intensity = 0; this.sm = null; this.grow = 0; }
+  clear() { this.cine.dir.reset(); this.cine.dark = 0; this.weights.fill(0); this.intensity = 0; this.sm = null; this.grow = 0; }
 
   update(now: number, dt: number, inp: FrameInput) {
     this.time += dt * (this.reduce ? 0.6 : 1);
@@ -496,17 +492,10 @@ export class VFX {
     const kW = 1 - Math.exp(-dt / 0.095); // ~280 ms cho 95%
     for (let i = 0; i < N_FX; i++) this.weights[i] += (target[i] - this.weights[i]) * kW;
     if (bind) { this.tint.copy(bind.tint); this.tintMix += (bind.tintMix - this.tintMix) * kW; }
-    // vòng sóng: một lần mỗi khi có phép mới
-    const act = v.active && v.emitting ? v.active : null;
-    if (act && act !== this.lastActive && bind) {
-      this.burstT = this.reduce ? 1 : 0;
-      const col = this.bmat.uniforms.uColor.value as THREE.Color;
-      if (bind.tintMix > 0) col.copy(bind.tint); else col.set(BURST_COLOR[bind.effect]);
-    }
-    this.lastActive = act;
-    this.burstT = Math.min(1, this.burstT + dt / 0.6);
+    const act = v.active && v.emitting && bind ? v.active : null;
+    if (bind) this.bound = bind;
     // cường độ: tụ 240 ms, tắt 250 ms
-    const iT = v.active && v.emitting ? (v.dimmed ? 0.55 : 1) : 0;
+    const iT = v.active && v.emitting ? (v.dimmed ? 0.7 : 1) : 0;
     const rate = iT > this.intensity ? dt / 0.24 : dt / 0.25;
     this.intensity = iT > this.intensity ? Math.min(iT, this.intensity + rate) : Math.max(iT, this.intensity - rate);
     if (!v.active && this.intensity <= 0.001) this.weights.fill(0);
@@ -530,9 +519,28 @@ export class VFX {
       }
     }
     const S = this.sm;
+    if (this.bound) {
+      const [pa, pb] = PALETTE[this.bound.effect];
+      const ca = new THREE.Color(pa), cb = new THREE.Color(pb);
+      if (this.bound.tintMix > 0) { ca.lerp(this.bound.tint, 0.8); cb.lerp(this.bound.tint, 0.35); }
+      this.cine.setPalette(ca, cb, 1 - Math.exp(-dt * 9));
+    }
+    // tâm năng lượng nằm ở nơi phép mọc ra
+    let focus: { x: number; y: number } = S ? S.c : { x: this.w / 2, y: this.h / 2 };
+    if (S && this.bound) {
+      const e = this.bound.effect;
+      if (e === 'voltaris') focus = S.a;
+      else if (e === 'glacia') focus = { x: (S.a.x + S.b.x) / 2, y: (S.a.y + S.b.y) / 2 };
+      else if (e === 'ignis') focus = { x: this.tips.reduce((a, p) => a + p.x, 0) / 5, y: this.tips.reduce((a, p) => a + p.y, 0) / 5 };
+    }
+    this.cine.core = this.bound?.effect === 'voltaris' ? 0.16 : 0;
+    this.cine.update(dt, this.time, S ? act : null, focus, S ? S.W : 0, this.intensity, this.reduce);
+    if (this.onCue) for (const q of this.cine.dir.cues) this.onCue(q, this.bound?.effect ?? null);
+    // nạp càng đầy, phép càng lớn
+    const SW = S ? S.W * (1 + 0.45 * this.cine.dir.charge) : 0;
     const vis = S != null && this.intensity > 0.003;
     this.pts.visible = vis;
-    if (!S) { this.core.visible = this.halo.visible = this.disc.visible = this.burst.visible = false; for (const c of this.crystals) c.visible = false; return; }
+    if (!S) { this.core.visible = this.halo.visible = this.disc.visible = false; for (const c of this.crystals) c.visible = false; return; }
 
     // vệt Voltaris ~200 ms
     this.trailT += dt;
@@ -544,7 +552,7 @@ export class VFX {
 
     const u = this.pmat.uniforms;
     u.uTime.value = this.time;
-    u.uW.value = S.W;
+    u.uW.value = SW;
     u.uIntensity.value = this.intensity;
     u.uCenter.value.copy(S.c);
     u.uTipA.value.copy(S.a);
@@ -561,17 +569,10 @@ export class VFX {
     this.disc.visible = vis && aq + po > 0.02;
     if (this.disc.visible) {
       this.disc.position.set(S.c.x, S.c.y, -2);
-      this.disc.scale.set(S.W * 1.4, S.W * 1.4, 1);
+      this.disc.scale.set(SW * 1.4, SW * 1.4, 1);
       const d = this.dmat.uniforms;
       d.uTime.value = this.time; d.uAqua.value = aq; d.uPortal.value = po; d.uIntensity.value = this.intensity; d.uTintMix.value = this.tintMix;
     }
-    this.burst.visible = this.burstT < 1;
-    if (this.burst.visible) {
-      this.burst.position.set(S.c.x, S.c.y, 5);
-      this.burst.scale.set(S.W * 2.2, S.W * 2.2, 1);
-      this.bmat.uniforms.uT.value = this.burstT;
-    }
-
     // lõi Solaris/Abyss — cùng tâm, đổi chất liệu liên tục
     const sol = this.weights[0], aby = this.weights[1];
     const sa = sol + aby;
@@ -579,7 +580,7 @@ export class VFX {
     this.core.visible = this.halo.visible = coreOn;
     if (coreOn) {
       const ma = aby / sa;
-      const R = S.W * (0.44 + (0.38 - 0.44) * ma) * Math.min(1, sa) ;
+      const R = SW * (0.44 + (0.38 - 0.44) * ma) * Math.min(1, sa) ;
       this.core.position.set(S.c.x, S.c.y, 0);
       this.core.scale.set(R, R, 1);
       this.halo.position.set(S.c.x, S.c.y, -1);
@@ -606,9 +607,9 @@ export class VFX {
       const dir = tip.clone().sub(base);
       const theta = Math.atan2(dir.y, dir.x);
       const g = this.grow * sc;
-      const len = S.W * 0.5 * g;
-      m.position.set(tip.x + Math.cos(theta) * len * 0.6, tip.y + Math.sin(theta) * len * 0.6, S.W * 0.2);
-      m.scale.set(Math.max(0.01, len), Math.max(0.01, S.W * 0.15 * g), Math.max(0.01, S.W * 0.15 * g));
+      const len = SW * 0.5 * g;
+      m.position.set(tip.x + Math.cos(theta) * len * 0.6, tip.y + Math.sin(theta) * len * 0.6, SW * 0.2);
+      m.scale.set(Math.max(0.01, len), Math.max(0.01, SW * 0.15 * g), Math.max(0.01, SW * 0.15 * g));
       m.rotation.set(this.time * (this.reduce ? 0.2 : 0.8) + i, 0, theta);
     });
 
@@ -633,13 +634,29 @@ export class VFX {
     return span > 0 ? ((f.length - 1) * 1000) / span : null;
   }
 
-  render() { if (!this.lost) this.renderer.render(this.scene, this.cam); }
+  render() {
+    if (this.lost) return;
+    const on = this.cine.active || this.intensity > 0.003;
+    // Lite, hoặc chưa có hình camera: vẽ thẳng lên canvas trong suốt, làm tối cảnh bằng nền CSS.
+    if (on && this.quality !== 'lite') {
+      this.setPx(this.fxScale);
+      if (this.cine.render(this.renderer, this.scene, this.cam, this.fxScale)) { this.parent.style.background = ''; return; }
+    }
+    this.setPx(this.pr);
+    this.renderer.setRenderTarget(null);
+    const d = this.cine.dark * 0.72;
+    this.parent.style.background = d > 0.01 ? `rgba(3,2,10,${d.toFixed(3)})` : '';
+    this.renderer.render(this.scene, this.cam);
+  }
+  private setPx(px: number) { this.pmat.uniforms.uPx.value = px; this.cine.setPx(px); }
 
   dispose() {
     this.onLost = null;
     this.lost = true;
     for (const g of this.geoms) g.dispose();
-    for (const m of [this.pmat, this.cmat, this.hmat, this.crmat, this.dmat, this.bmat]) m.dispose();
+    for (const m of [this.pmat, this.cmat, this.hmat, this.crmat, this.dmat]) m.dispose();
+    this.cine.dispose();
+    this.parent.style.background = '';
     this.renderer.dispose();
     this.renderer.forceContextLoss?.();
     this.renderer.domElement.remove();

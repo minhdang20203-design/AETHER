@@ -9,6 +9,7 @@ import type { Prediction } from '../ml/knn';
 import { state, activeModel, predictWith, classById, className, saveSettings, savePerf, EFFECT_COLOR, modelStale, buildVersion, commitVersion, uid, evalsFor } from '../store';
 import { median, percentile } from '../ml/metrics';
 import { VFX, EffectBinding } from '../vfx/scene';
+import { Sfx } from '../vfx/sound';
 import { h, icon, toast, announce, drawHand, fitCanvas, stageCover, fmtNum } from './dom';
 import { createStage } from './stage';
 import { go } from './shell';
@@ -49,12 +50,18 @@ export function mountStudio(root: HTMLElement) {
   const debug = h('div', { class: 'debug mono', hidden: !s.debug });
   const btnAI = h('button', { class: 'pill', 'aria-pressed': 'false', onclick: () => { aiVision = !aiVision; btnAI.setAttribute('aria-pressed', String(aiVision)); btnAI.classList.toggle('on', aiVision); aiPanel.hidden = !aiVision; } }, icon('eye', 18), t('ai_vision'));
   const btnCinema = h('button', { class: 'icon-btn glass', 'aria-label': t('cinema'), onclick: () => setCinema(true) }, icon('film'));
+  const btnSound = h('button', { class: 'icon-btn glass', 'aria-label': t('sound'), 'aria-pressed': String(s.sound), onclick: () => {
+    s.sound = !s.sound; sfx.enabled = s.sound; saveSettings();
+    btnSound.setAttribute('aria-pressed', String(s.sound)); btnSound.replaceChildren(icon(s.sound ? 'sound' : 'mute'));
+  } }, icon(s.sound ? 'sound' : 'mute'));
   const exitCinema = h('button', { class: 'icon-btn glass cinema-exit', 'aria-label': t('cinema'), onclick: () => setCinema(false) }, icon('back'));
   const topRow = h('div', { class: 'studio-top' },
     h('a', { href: '#/home', class: 'icon-btn glass', 'aria-label': t('back') }, icon('back')),
-    h('div', { class: 'row gap8' }, btnCinema));
+    h('div', { class: 'row gap8' }, btnSound, btnCinema));
 
   let vfx: VFX | null = null;
+  const sfx = new Sfx();
+  sfx.enabled = s.sound;
   const stage = createStage({ className: 'studio-stage', onFrame, onCamera: () => resetLive() });
   topRow.lastElementChild!.append(stage.switchBtn);
   const screen = h('div', { class: 'screen studio' }, stage.el, topRow, h('div', { class: 'studio-bottom' }, h('div', { class: 'row center' }, btnAI), aiPanel, band), exitCinema, debug);
@@ -77,8 +84,12 @@ export function mountStudio(root: HTMLElement) {
   const makeVfx = () => {
     try {
       vfx = new VFX(stage.layer, s.quality, s.reduceMotion);
+      vfx.onCue = (q, e) => {
+        sfx.cue(q, e);
+        if (navigator.vibrate && !s.reduceMotion) { if (q === 'charged') navigator.vibrate([15, 40, 25]); else if (q === 'boom') navigator.vibrate([90, 40, 60]); }
+      };
       vfx.onLost = () => { toast(t('webgl_off')); };
-      vfx.onAutoDown = (q) => { s.quality = q; saveSettings(); toast(t('auto_down') + ' · ' + t('quality_' + q)); };
+      vfx.onAutoDown = (q) => { toast(t('auto_down') + ' · ' + t('quality_' + q)); };
       resize();
     } catch { vfx = null; toast(t('webgl_off')); }
   };
@@ -155,7 +166,13 @@ export function mountStudio(root: HTMLElement) {
     last = now;
     handleEvents(ctl.tick(now));
     const view = ctl.view(now);
-    if (vfx && !vfx.lost) { vfx.update(now, dt, { view, bind, anchors: view.active ? anchors : null }); vfx.render(); }
+    if (vfx && !vfx.lost) {
+      const st = stage.size();
+      vfx.setCamera(camera.state === 'on' ? camera.video : null, stageCover(camera.video, st.w, st.h), camera.mirrored);
+      vfx.update(now, dt, { view, bind, anchors: view.active ? anchors : null }); vfx.render();
+      const he = view.active && view.emitting ? classById(view.active)?.effect ?? null : null;
+      sfx.hold(he, vfx.charge);
+    }
     drawOverlay(view, now);
     if (now - hudT > 120) { hudT = now; updateHud(view); }
   };
@@ -172,6 +189,18 @@ export function mountStudio(root: HTMLElement) {
     const { center, W } = anchors;
     const R = W * 0.95;
     ctx.lineWidth = 3;
+    const ch = vfx && view.emitting ? vfx.charge : 0;
+    if (ch > 0.03 && view.active) { // 21 chấm quanh tay sáng dần theo mức nạp
+      const full = ch >= 1, r21 = Math.min(W * 1.5, Math.min(w, hh) * 0.46);
+      ctx.setLineDash([]);
+      for (let i = 0; i < 21; i++) {
+        const on = i / 21 < ch, an = -Math.PI / 2 + (i / 21) * Math.PI * 2 + (s.reduceMotion ? 0 : now / 2600);
+        ctx.globalAlpha = on ? 1 : 0.25;
+        ctx.fillStyle = on ? '#FFFFFF' : '#F1F4FF';
+        ctx.beginPath(); ctx.arc(center.x + Math.cos(an) * r21, center.y + Math.sin(an) * r21, full ? 3.2 + Math.sin(now / 90 + i) * 0.9 : on ? 2.8 : 1.8, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
     if (view.pendingLabel && view.pendingLabel !== view.active) {
       ctx.strokeStyle = '#965FFF';
       ctx.setLineDash([]);
@@ -198,7 +227,8 @@ export function mountStudio(root: HTMLElement) {
     spellName.textContent = c ? c.name.toUpperCase() : '—';
     spellSub.textContent = c ? (c.builtin ? t(SPELL_KEY[c.id]) : t('spell_' + c.effect)) : '';
     const hk = camera.state !== 'on' ? 'cam_off' : (!lastFrame || lastFrame.hands === 0) ? 'show_hand' : hintKey;
-    stateLine.textContent = act && hk === 'hold_pose' ? `${t('stable')} · ${className(act)}` : t(hk);
+    stateLine.textContent = act && hk === 'hold_pose' ? (vfx && vfx.charge >= 1 ? '✦ ' + t('release_tip') : t('charging', { n: Math.round((vfx?.charge ?? 0) * 100) })) : vfx && vfx.phase !== 'idle' && vfx.phase !== 'hold' ? '✦✦✦' : t(hk);
+    stateLine.classList.toggle('full', !!act && !!vfx && vfx.charge >= 1);
     if (cm) {
       const tested = evalsFor(cm.m.id).length > 0;
       badge.textContent = `${cm.m.name} · ${cm.m.calib.status === 'calibrated' ? (tested ? '' : t('not_tested')) : t('uncalibrated')}`.replace(/ · $/, '');
@@ -239,6 +269,7 @@ export function mountStudio(root: HTMLElement) {
         activationMs: activationMs.slice(-50), durationS: Math.round(dur), ua: navigator.userAgent,
       });
     }
+    sfx.dispose();
     vfx?.dispose();
     stage.destroy();
   };

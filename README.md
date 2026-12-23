@@ -20,6 +20,10 @@ Pipeline: camera → MediaPipe (21 hand landmarks) → F3 finger-shape features 
 | Portal (optional) | OK sign |
 | Custom | Any static pose you teach it, with any of the eight effects |
 
+**Charge and release:** hold a pose for about 2 seconds while the 21 dots around your hand fill up. Then pull your hand out of view to launch the spell. It flies off and explodes.
+
+**Flashing lights:** the release has one bright explosion. Turn on **Settings → Reduce motion** to remove the shaking, distortion, debris and impact frame, or turn sound off with the speaker button.
+
 Optional spells are added in **AI Lab → Add gesture**, where each effect has a live preview. They need their own samples. More gestures make recognition harder, so add only the ones you use.
 
 ## 1. Using it on a phone
@@ -72,7 +76,7 @@ The `main` branch holds the built site. The source code is on the [`source`](htt
 git clone -b source https://github.com/minhdang20203-design/AETHER.git
 cd AETHER
 npm install
-npm test          # 23 tests: features, KNN, timing, projection, metrics
+npm test          # 26 tests: features, KNN, timing, projection, metrics
 npm run dev       # http://localhost:5173, add ?sim=1 for simulated landmarks (dev only)
 npm run build     # writes dist/
 ```
