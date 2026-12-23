@@ -6,7 +6,7 @@ import { SpellController } from '../control';
 import { computeAnchors, Anchors } from '../project';
 import { componentMedian } from '../ml/features';
 import type { Prediction } from '../ml/knn';
-import { state, activeModel, predictWith, classById, className, saveSettings, savePerf, modelStale, buildVersion, commitVersion, uid, evalsFor } from '../store';
+import { state, activeModel, predictWith, classById, className, saveSettings, savePerf, EFFECT_COLOR, modelStale, buildVersion, commitVersion, uid, evalsFor } from '../store';
 import { median, percentile } from '../ml/metrics';
 import { VFX, EffectBinding } from '../vfx/scene';
 import { h, icon, toast, announce, drawHand, fitCanvas, stageCover, fmtNum } from './dom';
@@ -95,7 +95,7 @@ export function mountStudio(root: HTMLElement) {
   const bind = (label: string): EffectBinding | null => {
     const c = classById(label);
     if (!c) return null;
-    return { effect: c.effect, tint: new THREE.Color(c.color), tintMix: c.builtin ? 0 : 0.6 };
+    return { effect: c.effect, tint: new THREE.Color(c.color), tintMix: c.builtin || c.color.toLowerCase() === EFFECT_COLOR[c.effect] ? 0 : 0.6 };
   };
 
   // ── mỗi khung nhận diện
@@ -196,7 +196,7 @@ export function mountStudio(root: HTMLElement) {
     const act = view.active && view.emitting ? view.active : null;
     const c = act ? classById(act) : null;
     spellName.textContent = c ? c.name.toUpperCase() : '—';
-    spellSub.textContent = c ? (c.builtin ? t(SPELL_KEY[c.id]) : t('effect_template') + ' · ' + c.effect) : '';
+    spellSub.textContent = c ? (c.builtin ? t(SPELL_KEY[c.id]) : t('spell_' + c.effect)) : '';
     const hk = camera.state !== 'on' ? 'cam_off' : (!lastFrame || lastFrame.hands === 0) ? 'show_hand' : hintKey;
     stateLine.textContent = act && hk === 'hold_pose' ? `${t('stable')} · ${className(act)}` : t(hk);
     if (cm) {

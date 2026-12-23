@@ -6,10 +6,15 @@ import { computeMetrics, UNKNOWN } from './ml/metrics';
 import { Lang } from './i18n';
 
 export type Split = 'train' | 'validation' | 'test';
-export type Effect = 'solaris' | 'abyss' | 'glacia' | 'voltaris';
+export type Effect = 'solaris' | 'abyss' | 'glacia' | 'voltaris' | 'ignis' | 'aqua' | 'sakura' | 'portal';
+export const EFFECTS: Effect[] = ['solaris', 'abyss', 'glacia', 'voltaris', 'ignis', 'aqua', 'sakura', 'portal'];
+/** Màu gốc của hiệu ứng: cử chỉ cá nhân giữ màu này thì không bị nhuộm. */
+export const EFFECT_COLOR: Record<Effect, string> = {
+  solaris: '#ffb050', abyss: '#965fff', glacia: '#9be7ff', voltaris: '#7fa8ff', ignis: '#ff7a2a', aqua: '#3fc4ff', sakura: '#ff9ec7', portal: '#52e5c8',
+};
 export type Quality = 'lite' | 'balanced' | 'ultra';
 
-export interface ClassDef { id: string; name: string; effect: Effect; color: string; builtin: boolean; createdAt: number }
+export interface ClassDef { id: string; name: string; effect: Effect; color: string; builtin: boolean; createdAt: number; pose?: Effect }
 
 export interface Trial {
   id: string; createdAt: number; session: string; split: Split; label: string; participant: string;
@@ -127,7 +132,7 @@ export async function deleteTrial(id: string) {
 }
 
 export async function addClass(c: ClassDef) { state.classes.push(c); await save('classes', c); notify(); }
-export async function updateClass(id: string, patch: Partial<Pick<ClassDef, 'name' | 'effect' | 'color'>>) {
+export async function updateClass(id: string, patch: Partial<Pick<ClassDef, 'name' | 'effect' | 'color' | 'pose'>>) {
   const c = classById(id);
   if (!c || c.builtin) return;
   Object.assign(c, patch);

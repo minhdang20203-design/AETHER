@@ -10,7 +10,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs?: Attrs, 
       if (v == null || v === false) continue;
       if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
       else if (k === 'class') el.className = v;
-      else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+      else if (k === 'style' && typeof v === 'object') for (const [p, x] of Object.entries(v)) { if (p.startsWith('--')) el.style.setProperty(p, String(x)); else (el.style as any)[p] = x; }
       else if (k === 'html') el.innerHTML = v;
       else el.setAttribute(k, v === true ? '' : String(v));
     }
@@ -97,6 +97,10 @@ const GLYPHS: Record<string, string> = {
   abyss: '<circle cx="12" cy="12" r="3.6" fill="currentColor"/><ellipse cx="12" cy="12" rx="9.5" ry="3.4" transform="rotate(-18 12 12)"/>',
   glacia: '<path d="M12 2.5l3.2 6.2-3.2 12.8-3.2-12.8z"/><path d="M8.8 8.7h6.4"/><path d="M4.5 9l2.5 3-2.5 5M19.5 9l-2.5 3 2.5 5"/>',
   voltaris: '<path d="M13.5 2.5L5.5 13h5.2l-1.6 8.5 8.4-11.2h-5.3z" stroke-linejoin="round"/>',
+  ignis: '<path d="M12 2.5c.8 3.6 5.8 5.8 5.8 11a5.8 5.8 0 0 1-11.6 0c0-2.3 1.2-3.8 2.3-5 .3 1.500 1 2.300 1.800 2.600C9.700 8 10.300 5 12 2.500z" stroke-linejoin="round"/><path d="M12 19.300a2.400 2.400 0 0 1-2.400-2.500c0-1.600 1.400-2.300 2.400-3.800 1 1.500 2.400 2.200 2.400 3.800a2.400 2.400 0 0 1-2.400 2.500z"/>',
+  aqua: '<path d="M12 3c3.500 4.600 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.400 6-11z" stroke-linejoin="round"/><path d="M9 14.500a3 3 0 0 0 3 3" stroke-linecap="round"/>',
+  sakura: '<g stroke-linejoin="round"><path d="M12 11.500c-2.300-1.700-3.200-4.800-1.700-7.700L12 5l1.700-1.200c1.500 2.900.6 6-1.700 7.700z"/><path d="M12 11.500c-2.300-1.700-3.200-4.800-1.700-7.700L12 5l1.700-1.200c1.500 2.900.6 6-1.700 7.700z" transform="rotate(72 12 12.500)"/><path d="M12 11.500c-2.300-1.700-3.200-4.800-1.700-7.700L12 5l1.700-1.200c1.500 2.900.6 6-1.700 7.700z" transform="rotate(144 12 12.500)"/><path d="M12 11.500c-2.300-1.700-3.200-4.800-1.700-7.700L12 5l1.700-1.200c1.500 2.900.6 6-1.700 7.700z" transform="rotate(216 12 12.500)"/><path d="M12 11.500c-2.300-1.700-3.200-4.800-1.700-7.700L12 5l1.700-1.200c1.500 2.900.6 6-1.700 7.700z" transform="rotate(288 12 12.500)"/></g>',
+  portal: '<circle cx="12" cy="12" r="9.2" stroke-dasharray="4.200 1.600"/><circle cx="12" cy="12" r="6.300"/><path d="M12 12c1.500-1.700 3.600-.8 3.300 1.200-.4 2.400-3.600 3-5.300 1.200-2-2.100-.9-5.400 1.800-6.300" stroke-linecap="round"/>',
   unknown: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="3 2.4"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.3 2.4c-.6.3-.9.8-.9 1.5v.5M12 16.6v.4" stroke-linecap="round"/>',
 };
 export function glyph(effect: string, size = 24, extraClass = '') {

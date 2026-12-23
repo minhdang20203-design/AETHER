@@ -5,7 +5,7 @@ import { componentMedian, FeatureId, FEATURES } from '../ml/features';
 import { MIN_PER_CLASS } from '../ml/knn';
 import {
   state, UNKNOWN, Split, Trial, addTrial, deleteTrial, newSession, classById, className, uid, BUILD, DETECTOR,
-  buildVersion, commitVersion, trainingIssues, modelStale, activeModel, setActive, trainCounts, saveEval, EvalRecord, predictWith, notify,
+  buildVersion, commitVersion, trainingIssues, modelStale, activeModel, setActive, trainCounts, ClassDef, saveEval, EvalRecord, predictWith, notify,
 } from '../store';
 import { h, icon, toast, announce, drawHand, fitCanvas, stageCover, segmented, glyph } from './dom';
 import { createStage } from './stage';
@@ -14,7 +14,7 @@ import { managerPanel, gestureDialog, openManager } from './manage';
 
 const GOAL = MIN_PER_CLASS; // lượt tối thiểu mỗi cử chỉ
 type CapState = 'idle' | 'arming' | 'collecting';
-const POSE_KEY: Record<string, string> = { solaris: 'pose_solaris', abyss: 'pose_abyss', glacia: 'pose_glacia', voltaris: 'pose_voltaris' };
+const poseOf = (c: ClassDef) => (c.builtin ? t('pose_' + c.id) : c.pose ? t('pose_' + c.pose) : t('coach_own_pose'));
 
 // Trạng thái giữ qua các lần vào Lab trong cùng phiên trình duyệt
 const ui = { label: 'solaris', split: 'train' as Split, distance: 'near' as 'near' | 'far', feature: 'F3' as FeatureId, k: 3, distMult: 1 as number | null };
@@ -84,7 +84,7 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
     const next = enough ? null : state.classes.find((c) => n(c.id) < GOAL) ?? null;
     const step = (i: number, done: boolean, on: boolean, text: string) => h('li', { class: (done ? 'done' : '') + (on ? ' cur' : '') }, h('b', null, done ? '✓' : String(i)), text);
     const body: (Node | null)[] = [];
-    if (curShort) body.push(h('p', { class: 'coach-tip' }, t('coach_collect', { c: `${cur!.name} ${n(cur!.id)}/${GOAL}`, pose: cur!.builtin ? t(POSE_KEY[cur!.id]) : t('coach_own_pose') })));
+    if (curShort) body.push(h('p', { class: 'coach-tip' }, t('coach_collect', { c: `${cur!.name} ${n(cur!.id)}/${GOAL}`, pose: poseOf(cur!) })));
     else if (next) body.push(h('button', { class: 'btn-primary', onclick: () => { ui.label = next.id; ui.split = 'train'; render(); } }, t('coach_next', { c: next.name })));
     else if (!enough) body.push(h('button', { class: 'btn-primary', onclick: () => gestureDialog(null, (id) => { ui.label = id; ui.split = 'train'; render(); }) }, '+ ' + t('add_gesture')));
     if (enough && stale) body.push(h('button', { class: curShort ? 'btn-secondary' : 'btn-primary', onclick: trainAndGo }, activeModel() ? t('coach_update') : t('coach_train')));
@@ -125,7 +125,7 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
       h('button', { class: 'chip class-chip' + (ui.label === UNKNOWN ? ' on' : ''), onclick: () => { ui.label = UNKNOWN; if (ui.split === 'train') ui.split = 'validation'; render(); } }, glyph('unknown', 18), t('unknown_pose')),
       h('button', { class: 'chip add', onclick: () => gestureDialog(null, (id) => { ui.label = id; ui.split = 'train'; render(); }) }, '+ ' + t('add_gesture')));
     const cls = classById(ui.label);
-    const poseText = ui.label === UNKNOWN ? t('unknown_hint') : cls?.builtin ? t(POSE_KEY[cls.id]) : t('coach_own_pose');
+    const poseText = ui.label === UNKNOWN ? t('unknown_hint') : cls ? poseOf(cls) : '';
     const rej = Object.entries(rejected).filter(([, n]) => n > 0).map(([k, n]) => `${t(k)} ${n}`).join(' · ');
     return h('section', { class: 'card' },
       h('div', { class: 'label-sm' }, t('choose_class')), chips,
@@ -305,7 +305,7 @@ export function mountLab(root: HTMLElement, params: URLSearchParams) {
       h('div', { class: 'row space' }, h('strong', null, t('test_running')), h('span', { class: 'mono' }, t('test_progress', { i: tt.i + 1, n: tt.plan.length }))),
       h('p', { class: 'dim' }, `${activeModel()?.m.name} · ${t('test_prompt')}`),
       h('div', { class: 'test-target' }, glyph(c?.effect ?? 'unknown', 40), h('span', null, lbl === UNKNOWN ? t('unknown_pose') : className(lbl))),
-      h('p', { class: 'pose-hint' }, lbl === UNKNOWN ? t('unknown_hint') : c?.builtin ? t(POSE_KEY[c.id]) : ''),
+      h('p', { class: 'pose-hint' }, lbl === UNKNOWN ? t('unknown_hint') : c ? poseOf(c) : ''),
       h('div', { class: 'row gap8' },
         h('div', null, h('div', { class: 'label-sm' }, t('distance')), segmented([{ value: 'near', label: t('near') }, { value: 'far', label: t('far') }], ui.distance, (v) => { ui.distance = v; }))),
       h('div', { class: 'row gap8' },

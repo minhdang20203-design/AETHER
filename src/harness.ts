@@ -6,7 +6,7 @@ const q = new URLSearchParams(location.search);
 const vfx = new VFX(el, (q.get('q') as any) ?? 'balanced', false);
 vfx.resize(innerWidth, innerHeight);
 const cx = innerWidth / 2, cy = innerHeight * 0.55, W = 120;
-const anchors = { center: { x: cx, y: cy }, W, tipA: { x: cx - 25, y: cy - 190 }, tipB: { x: cx + 25, y: cy - 195 }, baseA: { x: cx - 30, y: cy - 60 }, baseB: { x: cx + 5, y: cy - 65 } };
+const anchors = { center: { x: cx, y: cy }, W, tipA: { x: cx - 25, y: cy - 190 }, tipB: { x: cx + 25, y: cy - 195 }, baseA: { x: cx - 30, y: cy - 60 }, baseB: { x: cx + 5, y: cy - 65 }, tips: [[95, -70], [35, -165], [0, -185], [-38, -165], [-80, -120]].map(([x, y]) => ({ x: cx + x, y: cy + y })) };
 const bind = (l: string) => ({ effect: l as any, tint: new THREE.Color('#fff'), tintMix: 0 });
 let label = q.get('fx') ?? 'solaris';
 let t = 0;

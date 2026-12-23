@@ -14,7 +14,13 @@ Pipeline: camera → MediaPipe (21 hand landmarks) → F3 finger-shape features 
 | Abyss | Fist |
 | Glacia | V sign (index and middle finger) |
 | Voltaris | Index finger only |
-| Custom | Any static pose you teach it |
+| Ignis (optional) | Index and little finger up |
+| Aqua (optional) | Little finger only |
+| Sakura (optional) | Index, middle and ring finger up |
+| Portal (optional) | OK sign |
+| Custom | Any static pose you teach it, with any of the eight effects |
+
+Optional spells are added in **AI Lab → Add gesture**, where each effect has a live preview. They need their own samples. More gestures make recognition harder, so add only the ones you use.
 
 ## 1. Using it on a phone
 

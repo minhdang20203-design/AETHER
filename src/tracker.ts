@@ -317,7 +317,7 @@ export const tracker = new Tracker();
 function simHand(pose: string, ox: number, scale: number) {
   const pts: NormLandmark[] = [{ x: 0.5, y: 0.78, z: 0 }];
   const mcp = [[-0.09, -0.06], [-0.045, -0.16], [0, -0.17], [0.045, -0.16], [0.085, -0.13]];
-  const ext: Record<string, boolean[]> = { open: [true, true, true, true, true], fist: [false, false, false, false, false], v: [false, true, true, false, false], point: [false, true, false, false, false], thumb: [true, false, false, false, false] };
+  const ext: Record<string, boolean[]> = { open: [true, true, true, true, true], fist: [false, false, false, false, false], v: [false, true, true, false, false], point: [false, true, false, false, false], thumb: [true, false, false, false, false], rock: [false, true, false, false, true], pinky: [false, false, false, false, true], three: [false, true, true, true, false] };
   const e = ext[pose] ?? ext.open;
   for (let f = 0; f < 5; f++) {
     const [mx, my] = mcp[f];

@@ -22,7 +22,7 @@ export function mountGrimoire(root: HTMLElement) {
     h('div', { class: 'spell-sigil' }, glyph(c.effect, 34)),
     h('div', { class: 'spell-body' },
       h('h3', null, c.name, h('span', { class: 'zh' }, c.builtin ? ' · ' + t(SPELL_KEY[c.id]) : '')),
-      h('p', { class: 'dim' }, c.builtin ? t(POSE_KEY[c.id]) : `${t('effect_template')}: ${c.effect}`),
+      h('p', { class: 'dim' }, c.builtin ? t(POSE_KEY[c.id]) : c.pose ? t('pose_' + c.pose) : `${t('effect_template')}: ${t('spell_' + c.effect)}`),
       h('p', { class: 'mono small' }, t('samples_n', { n: n(c.id) }) + (am ? (am.m.classes.includes(c.id) ? ` · ${am.m.name}` : ` · ${t('not_tested')}`) : '')),
       h('div', { class: 'row gap8' },
         h('button', { class: 'btn-secondary small', onclick: () => go(am && am.m.classes.includes(c.id) ? 'studio' : 'lab') }, t('try_spell')),

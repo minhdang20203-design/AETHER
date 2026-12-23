@@ -2,15 +2,17 @@
 import { t } from '../i18n';
 import { HAND_CONNECTIONS } from '../project';
 import {
-  state, UNKNOWN, Trial, ClassDef, Effect, BUILTIN, className, addClass, updateClass, deleteClass, deleteTrial, deleteTrialsOf, restoreBuiltins, trainingIssues,
+  state, EFFECTS, EFFECT_COLOR, UNKNOWN, Trial, ClassDef, Effect, BUILTIN, className, addClass, updateClass, deleteClass, deleteTrial, deleteTrialsOf, restoreBuiltins, trainingIssues,
 } from '../store';
-import { h, toast, glyph, segmented } from './dom';
+import * as THREE from 'three';
+import { VFX } from '../vfx/scene';
+import { h, toast, glyph } from './dom';
 
-const EFFECTS: Effect[] = ['solaris', 'abyss', 'glacia', 'voltaris'];
 
-export function modal(title: string, body: (Node | null)[], actions: (close: () => void) => Node[]) {
+export function modal(title: string, body: (Node | null)[], actions: (close: () => void) => Node[], onClose?: () => void) {
   const prev = document.activeElement as HTMLElement | null;
-  const close = () => { dlg.remove(); document.removeEventListener('keydown', onKey); window.removeEventListener('hashchange', close); prev?.focus?.(); };
+  let closed = false;
+  const close = () => { if (closed) return; closed = true; onClose?.(); dlg.remove(); document.removeEventListener('keydown', onKey); window.removeEventListener('hashchange', close); prev?.focus?.(); };
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
   const card = h('div', { class: 'modal-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('h3', null, title), ...body, h('div', { class: 'row gap8' }, ...actions(close)));
   const dlg = h('div', { class: 'modal', onclick: (e: Event) => { if (e.target === dlg) close(); } }, card);
@@ -20,18 +22,69 @@ export function modal(title: string, body: (Node | null)[], actions: (close: () 
   return close;
 }
 
+/** Phép gợi ý kèm tư thế khác hẳn bốn phép gốc. */
+const PRESETS: Effect[] = ['ignis', 'aqua', 'sakura', 'portal'];
+const title = (e: Effect) => e[0].toUpperCase() + e.slice(1);
+
+/** Khung xem trước hiệu ứng, neo cố định (không phải tay thật). */
+function effectPreview(get: () => { effect: Effect; color: string }) {
+  const box = h('div', { class: 'fx-preview' }, h('span', { class: 'fx-preview-tag' }, t('preview')));
+  let vfx: VFX | null = null, raf = 0, last = 0, stop = false;
+  requestAnimationFrame(() => {
+    if (stop) return;
+    try { vfx = new VFX(box, state.settings.quality === 'lite' ? 'lite' : 'balanced', state.settings.reduceMotion); } catch { return; }
+    const w = box.clientWidth, hh = box.clientHeight, W = hh * 0.27, cx = w / 2, cy = hh * 0.56;
+    vfx.resize(w, hh);
+    const P = (x: number, y: number) => ({ x: cx + x * W, y: cy + y * W });
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - (last || now)) / 1000);
+      last = now;
+      const { effect, color } = get();
+      // hai phép neo theo ngón được kéo vào giữa khung cho dễ nhìn
+      const low = effect === 'glacia' || effect === 'voltaris' ? 0.75 : effect === 'ignis' ? 0.55 : 0;
+      const a = { center: P(0, 0), W, tipA: P(-0.3, -0.75 + low), tipB: P(0.3, -0.8 + low), baseA: P(-0.15, 0.2 + low), baseB: P(0.15, 0.2 + low), tips: [[1.25, 0.15], [0.62, -0.35], [0, -0.5], [-0.62, -0.35], [-1.2, 0.05]].map(([x, y]) => P(x, y + low)) };
+      vfx!.update(now, dt, {
+        view: { active: effect, emitting: true, dimmed: false, pendingLabel: null, pendingProgress: 0, rejecting: false }, anchors: a,
+        bind: () => ({ effect, tint: new THREE.Color(color), tintMix: color.toLowerCase() === EFFECT_COLOR[effect] ? 0 : 0.6 }),
+      });
+      vfx!.render();
+    };
+    raf = requestAnimationFrame(loop);
+  });
+  return { box, destroy: () => { stop = true; cancelAnimationFrame(raf); vfx?.dispose(); vfx = null; } };
+}
+
 /** Thêm cử chỉ mới, hoặc sửa cử chỉ cá nhân nếu truyền existing. */
 export function gestureDialog(existing: ClassDef | null, done: (id: string) => void) {
-  const name = h('input', { class: 'input', maxlength: '20', value: existing?.name ?? '', placeholder: t('gesture_name'), 'aria-label': t('gesture_name') }) as HTMLInputElement;
+  const free = (e: Effect) => !state.classes.some((c) => c.name.toLowerCase() === e);
+  let effect: Effect = existing?.effect ?? PRESETS.find((e) => free(e)) ?? 'ignis';
+  const name = h('input', { class: 'input', maxlength: '20', value: existing?.name ?? (free(effect) ? title(effect) : ''), placeholder: t('gesture_name'), 'aria-label': t('gesture_name') }) as HTMLInputElement;
   const err = h('p', { class: 'warn small', role: 'alert' });
-  let effect: Effect = existing?.effect ?? 'solaris';
-  const color = h('input', { type: 'color', value: existing?.color ?? '#FFD18A', class: 'color', 'aria-label': t('color') }) as HTMLInputElement;
+  const color = h('input', { type: 'color', value: existing?.color ?? EFFECT_COLOR[effect], class: 'color', 'aria-label': t('color') }) as HTMLInputElement;
+  const tip = h('p', { class: 'pose-hint' });
+  const grid = h('div', { class: 'fx-grid', role: 'radiogroup', 'aria-label': t('effect_template') });
+  const isPreset = () => PRESETS.includes(effect) && name.value.trim().toLowerCase() === effect;
+  const refresh = () => {
+    grid.replaceChildren(...EFFECTS.map((e) => h('button', {
+      type: 'button', class: 'fx-opt' + (e === effect ? ' on' : ''), role: 'radio', 'aria-checked': String(e === effect), style: { '--c': EFFECT_COLOR[e] }, onclick: () => pick(e),
+    }, glyph(e, 26), h('span', null, title(e)), h('small', null, t('spell_' + e)))));
+    tip.textContent = existing ? '' : isPreset() ? `${t('suggest_pose')}: ${t('pose_' + effect)}` : t('add_tip');
+  };
+  const pick = (e: Effect) => {
+    // Giữ nguyên tên và màu người dùng tự đặt; chỉ thay khi vẫn là giá trị gợi ý.
+    const auto = !name.value.trim() || EFFECTS.some((x) => x === name.value.trim().toLowerCase());
+    if (EFFECTS.some((x) => EFFECT_COLOR[x] === color.value.toLowerCase())) color.value = EFFECT_COLOR[e];
+    effect = e;
+    if (!existing && auto) name.value = free(e) ? title(e) : '';
+    refresh();
+  };
+  name.addEventListener('input', refresh);
+  const pv = effectPreview(() => ({ effect, color: color.value }));
+  refresh();
   modal(existing ? t('edit_gesture') : t('add_gesture'), [
-    name, err,
-    h('div', { class: 'label-sm' }, t('effect_template')),
-    segmented(EFFECTS.map((e) => ({ value: e, label: e })), effect, (v) => { effect = v; }, t('effect_template')),
+    pv.box, grid, name, err, tip,
     h('div', { class: 'row gap8 center-v' }, h('span', { class: 'label-sm' }, t('color')), color),
-    existing ? null : h('p', { class: 'dim small' }, t('add_tip')),
   ], (close) => [
     h('button', { class: 'btn-secondary grow', onclick: close }, t('cancel')),
     h('button', { class: 'btn-primary grow', onclick: async () => {
@@ -40,12 +93,11 @@ export function gestureDialog(existing: ClassDef | null, done: (id: string) => v
       if (state.classes.some((c) => c.id !== existing?.id && c.name.toLowerCase() === n.toLowerCase())) { err.textContent = t('name_dup'); name.focus(); return; }
       let id = existing?.id;
       if (existing) await updateClass(existing.id, { name: n, effect, color: color.value });
-      else { id = 'custom_' + Date.now().toString(36); await addClass({ id, name: n, effect, color: color.value, builtin: false, createdAt: Date.now() }); }
+      else { id = 'custom_' + Date.now().toString(36); await addClass({ id, name: n, effect, color: color.value, builtin: false, createdAt: Date.now(), pose: isPreset() ? effect : undefined }); }
       close();
       done(id!);
     } }, existing ? t('save') : t('create')),
-  ]);
-  name.focus();
+  ], pv.destroy);
 }
 
 export function deleteGestureDialog(c: ClassDef, done: () => void) {

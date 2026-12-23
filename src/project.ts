@@ -23,6 +23,7 @@ export interface Anchors {
   tipB: { x: number; y: number }; // mốc 12
   baseA: { x: number; y: number }; // mốc 5
   baseB: { x: number; y: number }; // mốc 9
+  tips: { x: number; y: number }[]; // mốc 4, 8, 12, 16, 20
 }
 
 export function computeAnchors(lms: { x: number; y: number }[], c: Cover, mirrored: boolean): Anchors {
@@ -33,7 +34,7 @@ export function computeAnchors(lms: { x: number; y: number }[], c: Cover, mirror
   const a = P(5), b = P(17);
   const minSide = Math.min(c.cw, c.ch);
   const W = Math.max(28, Math.min(0.5 * minSide, Math.hypot(a.x - b.x, a.y - b.y)));
-  return { center: { x: cx / 5, y: cy / 5 }, W, tipA: P(8), tipB: P(12), baseA: a, baseB: P(9) };
+  return { center: { x: cx / 5, y: cy / 5 }, W, tipA: P(8), tipB: P(12), baseA: a, baseB: P(9), tips: [4, 8, 12, 16, 20].map(P) };
 }
 
 export const HAND_CONNECTIONS: [number, number][] = [
